@@ -1472,9 +1472,9 @@ class MainForm : Form
 #endif
         }
         // 聞こえる大きさが下がった量 (dB)。マイナスなら上がった。
-        // 見積もりどおりに合わせても、低音の多い曲や小さめの音量では少し大きく聞こえるので、7 割に控える
+        // 見積もりどおりに合わせても、低音の多い曲や小さめの音量では少し大きく聞こえるので、8.5 割に控える
         // （大きい音ほど良く聞こえやすいので、比べるときは控えめのほうが公平）
-        const float VolumeMatchShare = 0.7f;
+        const float VolumeMatchShare = 0.85f;
         float lowered = (float)Math.Round((volBase - pre) * VolumeMatchShare * 10) / 10;
 
         float percent, below;
