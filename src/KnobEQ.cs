@@ -1494,7 +1494,8 @@ class MainForm : Form
         }
 
         // 「音割れを防ぐため」と書くのは、起動したときより Preamp で下げている量が増えたときだけ。
-        // つまみを下げて小さくなっただけなら、音割れとは関係ないので「EQ で」と書く
+        // それ以外は理由を決めつけず、比べている相手（起動したとき）を書く。
+        // 例: エンハンサーを入れたまま起動して外すと大きくなるが、EQ が大きくしたわけではない
         bool clipping = volBasePreamp - preamp >= 0.5f;
         string text;
         volAdjustShown = volAdjustDone = false;
@@ -1503,22 +1504,25 @@ class MainForm : Form
             // 合わせ終えた
             string done = Fmt(Math.Abs(lowered)) + " dB";
             text = L.T("音量を合わせてあります", "Volume is matched") + "\n" + (lowered < 0
-                ? L.T("（EQ で約 " + done + " 上がった分を、Windows の音量で下げました）",
-                      "(Windows volume offsets the EQ's about " + done + " boost)")
+                ? L.T("（起動したときより約 " + done + " 大きくなった分を、Windows の音量で下げました）",
+                      "(Windows volume offsets the about " + done + " increase since the app started)")
                 : clipping
                 ? L.T("（音割れ防止で約 " + done + " 下がった分を、Windows の音量で戻しました）",
                       "(Windows volume makes up the about " + done + " lowered to prevent clipping)")
-                : L.T("（EQ で約 " + done + " 下がった分を、Windows の音量で戻しました）",
-                      "(Windows volume makes up the about " + done + " lowered by the EQ)"));
+                : L.T("（起動したときより約 " + done + " 小さくなった分を、Windows の音量で戻しました）",
+                      "(Windows volume makes up the about " + done + " drop since the app started)"));
         }
         else
         {
             string db = Fmt(Math.Abs(volNeed)) + " dB";
-            text = volNeed < 0 ? L.T("EQ で音量が約 " + db + " 上がっています", "The EQ makes it about " + db + " louder")
-                 : clipping    ? L.T("音割れを防ぐため、音量が約 " + db + " 下がっています", "Volume is about " + db + " lower to prevent clipping")
-                               : L.T("EQ で音量が約 " + db + " 下がっています", "The EQ makes it about " + db + " quieter");
+            // 「音量」と書くと Preamp の数字と同じものに見えるので、「聞こえる大きさ」と書く
+            text = volNeed < 0 ? L.T("起動したときより、聞こえる大きさが約 " + db + " 上がっています", "It sounds about " + db + " louder than when the app started")
+                 : clipping    ? L.T("音割れを防ぐため、聞こえる大きさが約 " + db + " 下がっています", "It sounds about " + db + " quieter to prevent clipping")
+                               : L.T("起動したときより、聞こえる大きさが約 " + db + " 下がっています", "It sounds about " + db + " quieter than when the app started");
             int from = (int)Math.Round(percent);
-            if (canRead && (below > 0.05f || volNeed < 0))
+            // Windows の音量が最大なら、下げる向きでも Windows は動かさずアンプで合わせてもらう
+            // （外付けの DAC・アンプを使う人は Windows を 100 のままにしておくことが多いため）
+            if (canRead && below > 0.05f)
             {
                 float target = AudioCheck.PercentFor(percent, below, volNeed);
                 if (target > 100.4f)
