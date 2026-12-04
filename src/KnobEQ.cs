@@ -153,7 +153,7 @@ static class AudioCheck
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("D666063F-1587-4E43-81F1-B948E807363F")]
     interface IMMDevice
     {
-        int Activate();         // 使わない
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object obj);
         int OpenPropertyStore(); // 使わない
         [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
@@ -175,6 +175,112 @@ static class AudioCheck
             if (dev != null) Marshal.ReleaseComObject(dev);
             if (e != null) Marshal.ReleaseComObject(e);
         }
+    }
+
+    // ---- Windows の音量（既定の出力デバイスのマスター音量）。変えるのは、音量のガイドのボタンを押したときだけ ----
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("5CDF2C82-841E-4546-9722-0CF74078229A")]
+    interface IAudioEndpointVolume
+    {
+        int RegisterControlChangeNotify();   // 使わない（並び順を合わせるためだけに宣言）
+        int UnregisterControlChangeNotify(); // 使わない
+        int GetChannelCount();               // 使わない
+        [PreserveSig] int SetMasterVolumeLevel(float levelDb, ref Guid context);
+        int SetMasterVolumeLevelScalar();    // 使わない
+        [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float level); // 音量の画面に出る 0〜100 を 0〜1 で
+        int SetChannelVolumeLevel();         // 使わない
+        int SetChannelVolumeLevelScalar();   // 使わない
+        int GetChannelVolumeLevel();         // 使わない
+        int GetChannelVolumeLevelScalar();   // 使わない
+        int SetMute();                       // 使わない
+        int GetMute();                       // 使わない
+        int GetVolumeStepInfo();             // 使わない
+        int VolumeStepUp();                  // 使わない
+        int VolumeStepDown();                // 使わない
+        int QueryHardwareSupport();          // 使わない
+        [PreserveSig] int GetVolumeRange(out float minDb, out float maxDb, out float stepDb);
+    }
+
+#if UI_TEST
+    // 見た目確認用のビルドだけ、KNOBEQ_VOL（0〜100）で音量を決めておける（ボタンで変えた値も覚えておく）
+    static float testBelow = float.NaN;
+    static bool TestVolume()
+    {
+        if (!float.IsNaN(testBelow)) return true;
+        string force = Environment.GetEnvironmentVariable("KNOBEQ_VOL");
+        if (string.IsNullOrEmpty(force)) return false;
+        float p = float.Parse(force, CultureInfo.InvariantCulture);
+        testBelow = p >= 100 ? 0f : (float)(-33 * Math.Log10(p / 100.0));
+        return true;
+    }
+#endif
+
+    // 既定の出力デバイスの音量に対して action を行う。できなければ false
+    static bool WithVolume(Func<IAudioEndpointVolume, bool> action)
+    {
+        object e = null, o = null; IMMDevice dev = null;
+        try
+        {
+            e = new MMDeviceEnumerator();
+            if (((IMMDeviceEnumerator)e).GetDefaultAudioEndpoint(0, 0, out dev) != 0 || dev == null) return false;
+            Guid iid = typeof(IAudioEndpointVolume).GUID;
+            if (dev.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out o) != 0 || o == null) return false;
+            return action((IAudioEndpointVolume)o);
+        }
+        catch { return false; }
+        finally
+        {
+            if (o != null) Marshal.ReleaseComObject(o);
+            if (dev != null) Marshal.ReleaseComObject(dev);
+            if (e != null) Marshal.ReleaseComObject(e);
+        }
+    }
+
+    // 今の Windows の音量。percent は音量の画面に出る 0〜100、belowMaxDb は最大から何 dB 下げているか（0 以上）
+    public static bool GetVolume(out float percent, out float belowMaxDb)
+    {
+#if UI_TEST
+        if (TestVolume())
+        {
+            belowMaxDb = testBelow; percent = (float)(100 * Math.Pow(10, -testBelow / 33)); return true;
+        }
+#endif
+        float p = 0, b = 0;
+        bool ok = WithVolume(v =>
+        {
+            float db, scalar, mn, mx, step;
+            if (v.GetMasterVolumeLevel(out db) != 0 || v.GetMasterVolumeLevelScalar(out scalar) != 0 ||
+                v.GetVolumeRange(out mn, out mx, out step) != 0) return false;
+            p = scalar * 100f; b = Math.Max(0f, mx - db);
+            return true;
+        });
+        percent = p; belowMaxDb = b;
+        return ok;
+    }
+
+    // 音量を「最大から belowMaxDb 下げた」大きさにする（最大より上や、最小より下にはしない）
+    public static bool SetVolume(float belowMaxDb)
+    {
+#if UI_TEST
+        if (TestVolume()) { testBelow = Math.Max(0f, belowMaxDb); return true; }
+#endif
+        return WithVolume(v =>
+        {
+            float mn, mx, step;
+            if (v.GetVolumeRange(out mn, out mx, out step) != 0) return false;
+            Guid ctx = Guid.Empty;
+            return v.SetMasterVolumeLevel(Math.Max(mn, Math.Min(mx, mx - belowMaxDb)), ref ctx) == 0;
+        });
+    }
+
+    // 音量を gainDb 上げる（マイナスなら下げる）には、音量の画面の数字をいくつにすればよいかの目安。
+    // 数字と dB の対応はデバイスごとに違うので、今の数字と dB、最大（100 = 0 dB 下げ）を通る曲線で見積もる
+    public static float PercentFor(float percent, float belowMaxDb, float gainDb)
+    {
+        double s = Math.Max(1, percent) / 100.0;
+        double k = s < 0.995 && belowMaxDb > 0.1 ? -belowMaxDb / Math.Log10(s) : 33; // 数字が 10 倍になると何 dB 上がるか
+        k = Math.Max(15, Math.Min(60, k));
+        return (float)(100 * s * Math.Pow(10, gainDb / k));
     }
 
     public static Status Check(out string deviceName)
@@ -302,6 +408,98 @@ class Knob : Control
         float x = cx + (float)Math.Sin(rad) * rr, y = cy - (float)Math.Cos(rad) * rr;
         using (Brush b = new SolidBrush(Theme.Accent))
             g.FillEllipse(b, x - dot / 2, y - dot / 2, dot, dot);
+    }
+}
+
+// サウンドエンハンサーの強さ (0〜100) を決める横長のスライダー。クリック・ドラッグ・ホイールで動かす
+class LevelSlider : Control
+{
+    int value = 50;
+    bool dragging;
+    public event EventHandler ValueChanged;
+    const int Pad = 9; // 両端のつまみが欠けないための余白
+
+    public LevelSlider()
+    {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint |
+                 ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+        Cursor = Cursors.Hand;
+    }
+
+    public int Value
+    {
+        get { return value; }
+        set
+        {
+            int v = Math.Max(0, Math.Min(100, value));
+            if (v == this.value) return;
+            this.value = v;
+            Invalidate();
+            if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+    }
+
+    int FromX(int x) { return (int)Math.Round((x - Pad) * 100.0 / Math.Max(1, Width - 2 * Pad)); }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) { dragging = true; Capture = true; Value = FromX(e.X); }
+        Focus();
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { if (dragging) Value = FromX(e.X); }
+    protected override void OnMouseUp(MouseEventArgs e) { dragging = false; Capture = false; }
+    protected override void OnMouseWheel(MouseEventArgs e) { Value = value + (e.Delta > 0 ? 5 : -5); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+    // 灰色で描く（効いていないことを示す）。操作はできるので、オフのまま強さを決めておける
+    bool dimmed;
+    public bool Dimmed { get { return dimmed; } set { if (dimmed != value) { dimmed = value; Invalidate(); } } }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float cy = Height / 2f, x0 = Pad, x1 = Width - Pad, xv = x0 + (x1 - x0) * value / 100f;
+        Color on = Enabled && !dimmed ? Theme.Accent : Theme.Ring;
+        using (Pen p = new Pen(Theme.Grid, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, x1, cy);
+        if (value > 0)
+            using (Pen p = new Pen(on, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, xv, cy);
+        // つまみ（Windows 11 のスライダーと同じ、縁取りした丸）
+        using (Brush b = new SolidBrush(Theme.Panel)) g.FillEllipse(b, xv - 8, cy - 8, 16, 16);
+        using (Pen p = new Pen(Theme.Grid, 1f)) g.DrawEllipse(p, xv - 8, cy - 8, 16, 16);
+        using (Brush b = new SolidBrush(on)) g.FillEllipse(b, xv - 5, cy - 5, 10, 10);
+    }
+}
+
+// サウンドエンハンサー: 強さ 1 つで、低音と高音を少し持ち上げ、こもりやすい帯域を少し下げ、左右の広がりを足す。
+// Apple Music の「サウンドエンハンサー」と同じ考え方の効果を、Equalizer APO のフィルターで作る（仕組みは独自）
+static class Enhancer
+{
+    // 強さ 100 のときの量。強さに比例して効かせる
+    public static readonly Band[] Bands = {
+        new Band("EnhLow",  "LS", 90,   0.7f, false), // 低音の厚み
+        new Band("EnhMud",  "PK", 350,  0.8f, false), // こもりを少し取る
+        new Band("EnhHigh", "HS", 9000, 0.7f, false), // 高音の明るさ・空気感
+    };
+    static readonly float[] MaxGain = { 4.5f, -1.0f, 3.5f };
+    const float MaxWidth = 0.3f; // 左右の差を足す割合（強さ 100 のとき）
+
+    public static float Gain(Band b, int level)
+    {
+        for (int i = 0; i < Bands.Length; i++) if (Bands[i] == b) return (float)Math.Round(MaxGain[i] * level / 100f * 10f) / 10f;
+        return 0f;
+    }
+
+    public static float Width(int level) { return MaxWidth * level / 100f; }
+
+    // 左右の差を強める（L = (1+w)L - wR）。真ん中の音（ボーカルなど）は変わらない
+    public static string CopyLine(int level)
+    {
+        string a = (1 + Width(level)).ToString("0.###", CultureInfo.InvariantCulture);
+        string w = Width(level).ToString("0.###", CultureInfo.InvariantCulture);
+        return "Copy: L=" + a + "*L+-" + w + "*R R=" + a + "*R+-" + w + "*L";
     }
 }
 
@@ -449,6 +647,10 @@ class ResponseGraph : Control
     public Func<float> Preamp; // 自動で下げている全体の音量 (dB)。右上に表示する
     // チューニングガイドの目安。つまみごとの目安の値を返す（目安が無いつまみは今の値のまま）。null なら描かない
     public Func<Band, float> HintValue;
+    // つまみ以外に重ねるフィルター（サウンドエンハンサー）と、その量。Extra が null なら重ねない
+    public Band[] Extra;
+    public Func<Band, float> ExtraGain;
+    public string Badge; // 左上に出す短い表示（「Enhancer 50」など）。null なら出さない
 
     public ResponseGraph()
     {
@@ -503,6 +705,8 @@ class ResponseGraph : Control
         foreach (Band b in Bands)
             if (b.Knob != null && (IsActive == null || IsActive(b)))
                 sum += BandDb(b, value != null ? value(b) : b.Knob.Value, f);
+        if (Extra != null && ExtraGain != null)
+            foreach (Band b in Extra) sum += BandDb(b, ExtraGain(b), f);
         return sum;
     }
 
@@ -516,7 +720,17 @@ class ResponseGraph : Control
         const int N = 400;
         for (int i = 0; i <= N; i++) peak = Math.Max(peak, SumDb(FMin * Math.Pow(FMax / FMin, i / (double)N)));
         if (Bands != null) foreach (Band b in Bands) peak = Math.Max(peak, SumDb(b.Freq));
+        if (Extra != null) foreach (Band b in Extra) peak = Math.Max(peak, SumDb(b.Freq));
         return peak;
+    }
+
+    // 補正カーブのエネルギーの平均 (dB)。20 Hz〜20 kHz を対数で均等に取る（どのオクターブも同じ重み）
+    public double MeanDb()
+    {
+        const int N = 200;
+        double sum = 0;
+        for (int i = 0; i <= N; i++) sum += Math.Pow(10, SumDb(FMin * Math.Pow(FMax / FMin, i / (double)N)) / 10);
+        return 10 * Math.Log10(sum / (N + 1));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -601,6 +815,18 @@ class ResponseGraph : Control
                 RectangleF box = new RectangleF(area.Right - sz.Width - 2, area.Top + 1, sz.Width + 2, sz.Height);
                 g.FillRectangle(bg, box);
                 g.DrawString(text, f, tb, box.Left + 1, box.Top);
+            }
+
+        // サウンドエンハンサーが効いていることを左上に出す（左右の広がりはカーブに表れないので）
+        if (On && Badge != null)
+            using (Font f = new Font("Segoe UI", 7.5f, FontStyle.Bold))
+            using (Brush tb = new SolidBrush(Theme.Accent))
+            using (Brush bg = new SolidBrush(Color.FromArgb(200, Theme.Panel)))
+            {
+                SizeF sz = g.MeasureString(Badge, f);
+                RectangleF box = new RectangleF(area.Left + 3, area.Top + 1, sz.Width + 2, sz.Height);
+                g.FillRectangle(bg, box);
+                g.DrawString(Badge, f, tb, box.Left + 1, box.Top);
             }
 
         if (!On)
@@ -880,6 +1106,18 @@ class MainForm : Form
     string warnDevice;
     Timer checkTimer = new Timer();
     CheckBox onBox;
+    CheckBox enhBox;       // サウンドエンハンサーのオン／オフ
+    LevelSlider enhSlider; // サウンドエンハンサーの強さ
+    Label enhValue;
+    // 音量のガイド: 音割れ防止で下げた分を、Windows の音量（上げられないときはアンプ側）で戻すよう案内する
+    Label volLabel;
+    Button volAdjustBtn, volRestoreBtn; // 「音量を上げる／下げる」と「元に戻す」
+    float volBase = float.NaN;     // 起動したときの聞こえる大きさの目安 (HeardLevel, dB)。ここから変わった分を案内する
+    float volRefBelow = float.NaN; // 案内を始めたときの Windows の音量（最大から何 dB 下か）。「元に戻す」はここへ戻す
+    float volNeed;                 // 元の大きさにするのに、今から上げる量 (dB)。マイナスなら下げる
+    bool volAdjustShown, volRestoreShown;
+    bool volAdjustDone; // 「上げました／下げました」（押しても何もしない）を出している // ウィンドウ表示前は Visible が常に false を返すので、自前で覚えておく
+    int volRowTop, volRowHeight, volRowWidth;
     Button reset, mode3Btn, mode6Btn;
     ResponseGraph graph;
     bool threeMode; // true: 3 ノブ (Treble / Mid / Bass)、false: 6 ノブ
@@ -956,8 +1194,35 @@ class MainForm : Form
         onBox.Text = "EQ ON";
         onBox.Checked = true;
         onBox.AutoSize = true;
-        onBox.CheckedChanged += delegate { graph.On = onBox.Checked; graph.Invalidate(); ScheduleSave(); };
+        onBox.CheckedChanged += delegate { graph.On = onBox.Checked; graph.Invalidate(); UpdateVolumeGuide(); ScheduleSave(); };
         Controls.Add(onBox);
+
+        // サウンドエンハンサー（つまみとは別に、強さ 1 つで音の厚み・明るさ・広がりを足す）
+        enhBox = new CheckBox();
+        enhBox.Text = L.T("サウンドエンハンサー", "Sound Enhancer");
+        enhBox.AutoSize = true;
+        enhBox.CheckedChanged += delegate { UpdateEnhancer(); ScheduleSave(); };
+        Controls.Add(enhBox);
+        enhSlider = new LevelSlider();
+        enhSlider.Size = new Size(100, 22);
+        enhSlider.ValueChanged += delegate { UpdateEnhancer(); ScheduleSave(); };
+        Controls.Add(enhSlider);
+        enhValue = AddLabel("50", 0, 0, 34, 10f, FontStyle.Regular, ContentAlignment.MiddleRight);
+        string enhTip = L.T("低音と高音を少し持ち上げ、左右の広がりを足します。\nスライダーで強さを調整（ホイールでも動きます）",
+                            "Adds a little low-end warmth, high-end sparkle and stereo width.\nUse the slider (or mouse wheel) to set the strength");
+        tip.SetToolTip(enhBox, enhTip);
+        tip.SetToolTip(enhSlider, enhTip);
+        volLabel = AddLabel("", 0, 0, 100, 8.5f, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        volAdjustBtn = AddButton("", 0, 0, 96, 26);
+        volAdjustBtn.Click += delegate { AdjustVolume(); };
+        volRestoreBtn = AddButton(L.T("元に戻す", "Restore"), 0, 0, 80, 26);
+        volRestoreBtn.Click += delegate { RestoreVolume(); };
+        tip.SetToolTip(volAdjustBtn, L.T("Windows の音量を目安の分だけ動かします（音割れはしません）", "Changes the Windows volume by the suggested amount (no clipping)"));
+        tip.SetToolTip(volRestoreBtn, L.T("Windows の音量を、案内を始める前の大きさに戻します", "Puts the Windows volume back to where it was"));
+        tip.SetToolTip(volLabel, L.T("EQ で持ち上げた分、音割れしないよう全体の音量を下げています（Preamp）。\n下げた分だけ音量を上げると、元の大きさで聴けます。\nWindows の音量を上げても音割れはしません。",
+                                     "KnobEQ lowers the overall level by the amount the EQ boosts, so nothing clips (Preamp).\nRaise the volume by the same amount to hear it at the original loudness.\nRaising the Windows volume never causes clipping."));
+        graph.Extra = Enhancer.Bands;
+        graph.ExtraGain = b => enhBox.Checked ? Enhancer.Gain(b, enhSlider.Value) : 0f;
 
         // チューニングガイドを開く／閉じる
         hintBtn = AddButton(L.T("ヒント", "Guide"), 0, 0, 56, 28);
@@ -979,12 +1244,13 @@ class MainForm : Form
         CheckAudio();
         DoLayout();
         ApplyTheme();
+        UpdateVolumeGuide(); // 起動したときの大きさを、音量のガイドの基準として覚える
         EnsureInclude();
         Save();
 
         // 出力先の切り替えや設定の変更に気づけるよう、数秒ごとに調べ直す
         checkTimer.Interval = 3000;
-        checkTimer.Tick += delegate { CheckAudio(); };
+        checkTimer.Tick += delegate { CheckAudio(); UpdateVolumeGuide(); }; // 音量を手で変えたときも案内を出し直す
         checkTimer.Start();
 
         // Windows の設定でライト／ダークやアクセントカラーが変わったら、すぐに配色を切り替える
@@ -1022,9 +1288,15 @@ class MainForm : Form
             b.Knob.Invalidate();
         }
         onBox.ForeColor = Theme.Label;
+        enhBox.ForeColor = Theme.Label;
+        enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
+        enhSlider.Invalidate();
+        volLabel.ForeColor = Theme.Label;
         warnLabel.BackColor = Theme.WarnBg;
         warnLabel.ForeColor = Theme.WarnText;
-        foreach (Button btn in new Button[] { supportBtn, layoutBtn, mode3Btn, mode6Btn, hintBtn, reset })
+        StyleModeButton(volAdjustBtn, false);
+        StyleModeButton(volRestoreBtn, false);
+        foreach (Button btn in new Button[] { supportBtn, layoutBtn, mode3Btn, mode6Btn, hintBtn, reset, volAdjustBtn, volRestoreBtn })
         {
             btn.FlatAppearance.BorderColor = Theme.Ring;
             btn.FlatAppearance.MouseOverBackColor = Theme.Panel;
@@ -1155,6 +1427,163 @@ class MainForm : Form
 
     public void ToggleEq() { onBox.Checked = !onBox.Checked; }
 
+    // 音量のガイド: 音割れ防止で全体を下げた量（Preamp）が起動したときから変わったら、
+    // 聞こえる大きさを元に戻すには音量をどれだけ動かせばよいかを案内する
+    //   Windows の音量に余裕があれば、音量の画面の数字の目安（例: 42 → 約 50）と「音量を上げる」ボタン
+    //   Windows の音量が最大なら（外付けの DAC・アンプでよくある使い方）、アンプ側で上げる dB と段数の目安
+    // 案内を始めてから Windows の音量を動かした分（ボタンでも手でも）は、合わせた分として差し引く。
+    // 「元に戻す」で、案内を始めたときの Windows の音量に戻す
+    void UpdateVolumeGuide()
+    {
+        if (volLabel == null || graph == null || loading) return;
+        float pre = HeardLevel();
+        if (float.IsNaN(volBase))
+        {
+            volBase = pre; // 起動したときの大きさを基準にする
+#if UI_TEST
+            // 見た目確認用のビルドだけ、基準を KNOBEQ_VOLBASE (dB) で決めておける（案内が出た状態を撮るため）
+            string force = Environment.GetEnvironmentVariable("KNOBEQ_VOLBASE");
+            if (!string.IsNullOrEmpty(force)) volBase = Parse(force);
+#endif
+        }
+        // 聞こえる大きさが下がった量 (dB)。マイナスなら上がった。
+        // 見積もりどおりに合わせても、低音の多い曲や小さめの音量では少し大きく聞こえるので、7 割に控える
+        // （大きい音ほど良く聞こえやすいので、比べるときは控えめのほうが公平）
+        const float VolumeMatchShare = 0.7f;
+        float lowered = (float)Math.Round((volBase - pre) * VolumeMatchShare * 10) / 10;
+
+        float percent, below;
+        bool canRead = AudioCheck.GetVolume(out percent, out below);
+        if (canRead && float.IsNaN(volRefBelow) && Math.Abs(lowered) >= 0.5f) volRefBelow = below; // 案内を始める
+        float raised = canRead && !float.IsNaN(volRefBelow) ? (float)Math.Round((volRefBelow - below) * 10) / 10 : 0f; // Windows で上げた量
+        volNeed = (float)Math.Round((lowered - raised) * 10) / 10;
+
+        // 合わせる必要も、戻すものも無ければ、案内を消す
+        if (Math.Abs(volNeed) < 0.5f && Math.Abs(raised) < 0.5f)
+        {
+            volRefBelow = float.NaN;
+            volLabel.Text = "";
+            volAdjustShown = volRestoreShown = false;
+            LayoutVolumeRow();
+            return;
+        }
+
+        string text;
+        volAdjustShown = volAdjustDone = false;
+        if (Math.Abs(volNeed) < 0.5f)
+        {
+            // 合わせ終えた
+            text = L.T("音量を合わせてあります", "Volume is matched") + "\n" +
+                   L.T("（音割れ防止で " + Fmt(Math.Abs(lowered)) + " dB 下がった分を、Windows の音量で戻しました）",
+                       "(Windows volume makes up the " + Fmt(Math.Abs(lowered)) + " dB lowered to prevent clipping)");
+        }
+        else
+        {
+            string db = Fmt(Math.Abs(volNeed)) + " dB";
+            text = volNeed > 0 ? L.T("音割れを防ぐため、音量が " + db + " 下がっています", "Volume is " + db + " lower to prevent clipping")
+                               : L.T("音量が " + db + " 上がっています", "Volume is " + db + " higher");
+            int from = (int)Math.Round(percent);
+            if (canRead && (below > 0.05f || volNeed < 0))
+            {
+                float target = AudioCheck.PercentFor(percent, below, volNeed);
+                if (target > 100.4f)
+                    // 100 にしても足りない分はアンプ側で
+                    text += "\n" + L.T("→ Windows の音量を " + from + " → 100 に。残り約 " + Fmt(volNeed - below) + " dB はアンプで",
+                                       "→ Set Windows volume " + from + " → 100, then about " + Fmt(volNeed - below) + " dB more on your amp");
+                else
+                    text += "\n" + L.T("→ Windows の音量を " + from + " → 約 " + Math.Max(0, (int)Math.Round(target)) + " に",
+                                       "→ Set Windows volume " + from + " → about " + Math.Max(0, (int)Math.Round(target)));
+                volAdjustBtn.Text = volNeed > 0 ? L.T("音量を上げる", "Raise") : L.T("音量を下げる", "Lower");
+                volAdjustShown = true;
+            }
+            else
+            {
+                // Windows の音量が最大（または読めない）。アンプのつまみ・ボタンで合わせてもらう（よくある 0.5 dB 刻みと 1 dB 刻みの段数）
+                float a = Math.Abs(volNeed);
+                int half = Math.Max(1, (int)Math.Round(a / 0.5f, MidpointRounding.AwayFromZero));
+                int one = Math.Max(1, (int)Math.Round(a, MidpointRounding.AwayFromZero));
+                text += "\n" + (volNeed > 0
+                    ? L.T("→ アンプの音量を +" + db + "（0.5 dB 刻みなら " + half + " 段、1 dB 刻みなら " + one + " 段）",
+                          "→ Turn your amp up " + db + " (" + half + " steps of 0.5 dB, or " + one + " of 1 dB)")
+                    : L.T("→ アンプの音量を -" + db + "（0.5 dB 刻みなら " + half + " 段、1 dB 刻みなら " + one + " 段）",
+                          "→ Turn your amp down " + db + " (" + half + " steps of 0.5 dB, or " + one + " of 1 dB)"));
+            }
+        }
+        volRestoreShown = Math.Abs(raised) >= 0.5f;
+        if (!volAdjustShown && volRestoreShown)
+        {
+            // 動かし終えたあとも、ボタンを消さずに「上げました」と押せない形で残す（消えると何が起きたか分かりにくいため）
+            volAdjustBtn.Text = raised > 0 ? L.T("上げました", "Raised") : L.T("下げました", "Lowered");
+            volAdjustDone = true;
+            volAdjustShown = true;
+        }
+        // 「上げました」は押しても何もしない。無効にすると暗い配色で文字が読めなくなるので、色だけ変える
+        StyleModeButton(volAdjustBtn, false);
+        if (volAdjustDone)
+        {
+            volAdjustBtn.ForeColor = Theme.Accent;
+            volAdjustBtn.FlatAppearance.MouseOverBackColor = Theme.Bg;
+            volAdjustBtn.FlatAppearance.MouseDownBackColor = Theme.Bg;
+        }
+        volLabel.Text = text;
+        LayoutVolumeRow();
+    }
+
+    // 「音量を上げる／下げる」: 目安の分だけ Windows の音量を動かす（最大より上にはしない）
+    void AdjustVolume()
+    {
+        if (volAdjustDone) return; // 「上げました」は押しても何もしない
+        float percent, below;
+        if (!AudioCheck.GetVolume(out percent, out below)) return;
+        AudioCheck.SetVolume(below - volNeed);
+        UpdateVolumeGuide();
+    }
+
+    // 「元に戻す」: 案内を始めたときの Windows の音量に戻す
+    void RestoreVolume()
+    {
+        if (!float.IsNaN(volRefBelow)) AudioCheck.SetVolume(volRefBelow);
+        UpdateVolumeGuide();
+    }
+
+    // ボタンは右端に縦に積む（横レイアウト）か、横に並べる（縦レイアウトは幅が狭いので、文章の下に並べる）
+    void LayoutVolumeRow()
+    {
+        if (volRowHeight == 0) return; // まだ並べていない
+        int right = volRowWidth - Edge;
+        volAdjustBtn.Visible = volAdjustShown;
+        volRestoreBtn.Visible = volRestoreShown;
+        foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn })
+            b.Size = new Size(Math.Max(64, TextRenderer.MeasureText(b.Text, b.Font).Width + 18), 26);
+        int labelH = volRowHeight;
+        if (horizontal)
+        {
+            int x = right, y = volRowTop + (volRowHeight - 26) / 2;
+            foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn }) // 右端は常に「音量を上げる」（押したあとも同じ場所に残る）
+                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { x -= b.Width; b.Location = new Point(x, y); x -= 6; }
+            right = x;
+        }
+        else
+        {
+            labelH = volRowHeight - 30;
+            int x = 18, y = volRowTop + labelH + 2;
+            foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn })
+                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { b.Location = new Point(x, y); x += b.Width + 6; }
+        }
+        volLabel.Bounds = new Rectangle(18, volRowTop, right - 18, labelH);
+    }
+
+    // サウンドエンハンサーの表示（強さの数字、スライダーの色、グラフ）を今の状態に合わせる
+    void UpdateEnhancer()
+    {
+        enhSlider.Dimmed = !enhBox.Checked; // オフでも強さは変えられる（灰色で表示）
+        enhValue.Text = enhSlider.Value.ToString();
+        enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
+        graph.Badge = enhBox.Checked && enhSlider.Value > 0 ? "Enhancer " + enhSlider.Value : null;
+        graph.Invalidate();
+        UpdateVolumeGuide();
+    }
+
     void SetMode(bool three)
     {
         if (three == threeMode) return;
@@ -1229,6 +1658,29 @@ class MainForm : Form
         }
         int rows = (index + cols - 1) / cols;
         int bottom = knobTop + rows * Step;
+
+        // サウンドエンハンサーの行。横レイアウトは 1 行、縦レイアウトは名前の下にスライダーを置く
+        int enhW = enhBox.PreferredSize.Width;
+        enhBox.Location = new Point(20, bottom + 4);
+        if (horizontal)
+        {
+            enhSlider.Bounds = new Rectangle(20 + enhW + 12, bottom + 4, width - Edge - 46 - (20 + enhW + 12), 22);
+            bottom += 30;
+        }
+        else
+        {
+            enhSlider.Bounds = new Rectangle(16, bottom + 28, width - Edge - 46 - 16, 22);
+            bottom += 54;
+        }
+        enhValue.Location = new Point(width - Edge - 40, enhSlider.Top + (enhSlider.Height - enhValue.Height) / 2);
+
+        // 音量のガイドの行（中身は UpdateVolumeGuide で決める。行の高さは常に取っておき、ウィンドウの大きさが変わらないようにする）
+        volRowTop = bottom + 2;
+        volRowWidth = width;
+        volRowHeight = horizontal ? 38 : 100;
+        bottom += volRowHeight + 2;
+        LayoutVolumeRow();
+
         onBox.Location = new Point(20, bottom + 12);
         reset.Location = new Point(width - 95, bottom + 7);
         hintBtn.Location = new Point(reset.Left - hintBtn.Width - 6, bottom + 7);
@@ -1293,6 +1745,7 @@ class MainForm : Form
     {
         foreach (Band b in bands) b.ValueLabel.Text = Fmt(b.Knob.Value);
         if (graph != null) graph.Invalidate();
+        UpdateVolumeGuide();
         if (guide != null) guide.UpdateButtons();
     }
 
@@ -1338,6 +1791,8 @@ class MainForm : Form
                         if (eq < 0) continue;
                         if (kv.StartsWith("mode=")) { threeMode = kv == "mode=3"; continue; }
                         if (kv.StartsWith("layout=")) { horizontal = kv == "layout=h"; continue; }
+                        if (kv.StartsWith("enh=")) { enhSlider.Value = (int)Parse(kv.Substring(4)); continue; }
+                        if (kv.StartsWith("enhon=")) { enhBox.Checked = kv == "enhon=1"; continue; }
                         bool three = kv.StartsWith("3:");
                         string name = kv.Substring(three ? 2 : 0, eq - (three ? 2 : 0));
                         Band b = Find(name);
@@ -1353,6 +1808,7 @@ class MainForm : Form
         }
         catch { }
         ShowModeValues();
+        UpdateEnhancer();
         loading = false;
     }
 
@@ -1395,7 +1851,38 @@ class MainForm : Form
     float Preamp()
     {
         double peak = graph.PeakBoostDb();
+        // サウンドエンハンサーの左右の広がりの分は下げない（オン／オフで音量が変わりすぎないように）。
+        // 片側だけに大きく鳴る音はまれなので、音割れはほぼ起きない
         return -(float)(Math.Ceiling(peak * 10 - 1e-6) / 10) + 0f; // + 0f で "-0.0" 表示を避ける
+    }
+
+    // 聞こえる大きさの目安 (dB)。Preamp で下げた量だけでなく、持ち上げた帯域で大きく聞こえる分も足す。
+    // Preamp の分をそのまま戻すと、持ち上げた低音・高音の分だけ元より大きく聞こえてしまうため
+    //   補正カーブ: 音楽はおおよそどのオクターブにも同じくらいのエネルギーがある（ピンクノイズに近い）とみて、
+    //              20 Hz〜20 kHz を対数で均等に取ったエネルギーの平均
+    //   左右の広がり: 左右の差の成分が真ん中の成分の 1/10 (-10 dB) くらいの曲とみて、その分のエネルギーの増え方
+    float HeardLevel()
+    {
+        if (!onBox.Checked) return 0f;
+        double level = Preamp() + graph.MeanDb();
+        if (EnhancerActive)
+        {
+            double w = Enhancer.Width(enhSlider.Value), side = 0.1;
+            level += 10 * Math.Log10((1 + side * (1 + 2 * w) * (1 + 2 * w)) / (1 + side));
+        }
+        return (float)level;
+    }
+
+    bool EnhancerActive { get { return enhBox.Checked && enhSlider.Value > 0; } }
+
+    // Equalizer APO の 1 行（例: "Filter: ON PK Fc 300 Hz Gain 2.0 dB Q 1.0"）
+    static string FilterLine(Band b, float gain)
+    {
+        // Q を指定するシェルフは LSC / HSC と書く
+        string type = b.ActiveFilter != "PK" && b.ActiveQ > 0 ? b.ActiveFilter + "C" : b.ActiveFilter;
+        string line = "Filter: ON " + type + " Fc " + b.Freq + " Hz Gain " + Fmt(gain) + " dB";
+        if (b.ActiveQ > 0) line += " Q " + b.ActiveQ.ToString("0.0##", CultureInfo.InvariantCulture);
+        return line;
     }
 
     void Save()
@@ -1407,6 +1894,7 @@ class MainForm : Form
             if (b.InThree) state.Append(" 3:" + b.Name + "=" + Fmt(b.Value3));
         state.Append(threeMode ? " mode=3" : " mode=6");
         state.Append(horizontal ? " layout=h" : " layout=v");
+        state.Append(" enh=" + enhSlider.Value + " enhon=" + (enhBox.Checked ? "1" : "0"));
         state.Append(on ? " on" : " off");
 
         StringBuilder sb = new StringBuilder();
@@ -1422,11 +1910,13 @@ class MainForm : Form
             {
                 Band b = bands[i];
                 if (!IsActive(b)) continue; // 3 ノブモードでは隠れているつまみを効かせない
-                // Q を指定するシェルフは LSC / HSC と書く
-                string type = b.ActiveFilter != "PK" && b.ActiveQ > 0 ? b.ActiveFilter + "C" : b.ActiveFilter;
-                string line = "Filter: ON " + type + " Fc " + b.Freq + " Hz Gain " + Fmt(b.Knob.Value) + " dB";
-                if (b.ActiveQ > 0) line += " Q " + b.ActiveQ.ToString("0.0##", CultureInfo.InvariantCulture);
-                sb.AppendLine(line);
+                sb.AppendLine(FilterLine(b, b.Knob.Value));
+            }
+            if (EnhancerActive)
+            {
+                sb.AppendLine("# Sound Enhancer " + enhSlider.Value);
+                foreach (Band b in Enhancer.Bands) sb.AppendLine(FilterLine(b, Enhancer.Gain(b, enhSlider.Value)));
+                sb.AppendLine(Enhancer.CopyLine(enhSlider.Value));
             }
         }
         try { File.WriteAllText(eqFile, sb.ToString(), new UTF8Encoding(false)); }
