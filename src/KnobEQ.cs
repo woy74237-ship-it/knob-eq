@@ -602,6 +602,27 @@ static class Recipes
                      "Too much turns into muddiness. If it gets muddy, bring Low-Mid back down."),
             Tip3 = T("足しすぎると「曇り」になります。曇りを感じたら Bass を戻します。",
                      "Too much turns into muddiness. If it gets muddy, bring Bass back down.") },
+        // 暖色系・寒色系: ポータブルオーディオでよく使う言い方。低い側と高い側のバランスを、シーソーのように傾ける
+        new Recipe {
+            Title = T("暖色系の音にしたい", "Warmer tone"),
+            Why = T("暖色系は、中低域がふくよかで高域が穏やかな、やわらかく温かい音です。低い側を少し足し、高い側を少し控えて、バランスを低い方へ傾けます。",
+                    "A warm tone has full lower mids and relaxed highs: soft and cozy. Add a little on the low side and ease off the top, tilting the balance downward."),
+            Six = new[] { A("Low-Mid", 1, 2), A("Bass", 1), A("High-Mid", -1), A("Treble", -2, -1) },
+            Three = new[] { A("Bass", 2), A("Treble", -2) },
+            Tip6 = T("高域を下げすぎると、こもった音になります。シンバルの響きが残るところで止めます。",
+                     "Lowering the highs too much makes it dull. Stop while cymbals still ring clearly."),
+            Tip3 = T("高域を下げすぎると、こもった音になります。シンバルの響きが残るところで止めます。",
+                     "Lowering the highs too much makes it dull. Stop while cymbals still ring clearly.") },
+        new Recipe {
+            Title = T("寒色系の音にしたい", "Cooler tone"),
+            Why = T("寒色系は、中低域がすっきりして高域がくっきりした、透明感のあるクールな音です。低い中域を少し控え、高い側を少し足して、バランスを高い方へ傾けます。",
+                    "A cool tone has lean lower mids and crisp highs: clear and transparent. Ease off the lower mids and add a little on top, tilting the balance upward."),
+            Six = new[] { A("Low-Mid", -2, -1), A("High-Mid", 1), A("Treble", 1, 2) },
+            Three = new[] { A("Bass", -1), A("Treble", 2) },
+            Tip6 = T("高域を上げすぎると「サ行」が刺さり、低い中域を削りすぎると痩せた音になります。少しずつ試します。",
+                     "Too much treble makes \"s\" sounds sting, and cutting the lower mids too far makes it thin. Go a little at a time."),
+            Tip3 = T("高域を上げすぎると「サ行」が刺さり、Bass を下げすぎると痩せた音になります。少しずつ試します。",
+                     "Too much treble makes \"s\" sounds sting, and lowering Bass too far makes it thin. Go a little at a time.") },
         new Recipe {
             Title = T("小さい音量でも迫力がほしい", "Full sound at low volume"),
             Why = T("人の耳は、音量が小さいと低音と高音を感じにくくなります。両端を少し足すと、小音量でもバランスよく聞こえます。",
@@ -862,7 +883,7 @@ class GuideForm : Form
         head.Name = "head";
 
         list = new ListBox();
-        list.Bounds = new Rectangle(12, 40, ListW, 8 * 30 + 4);
+        list.Bounds = new Rectangle(12, 40, ListW, Recipes.All.Length * 30 + 4); // 全部の目的がスクロールなしで見える高さ
         list.BorderStyle = BorderStyle.None;
         list.DrawMode = DrawMode.OwnerDrawFixed;
         list.ItemHeight = 30;
