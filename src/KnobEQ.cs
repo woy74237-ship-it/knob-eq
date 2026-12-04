@@ -1112,7 +1112,8 @@ class MainForm : Form
     // 音量のガイド: 音割れ防止で下げた分を、Windows の音量（上げられないときはアンプ側）で戻すよう案内する
     Label volLabel;
     Button volAdjustBtn, volRestoreBtn; // 「音量を上げる／下げる」と「元に戻す」
-    float volBase = float.NaN;     // 起動したときの聞こえる大きさの目安 (HeardLevel, dB)。ここから変わった分を案内する
+    float volBasePreamp;           // 起動したときの Preamp (dB)。音割れ防止で下げた量が増えたかを見る
+    float volBase = float.NaN;    // 起動したときの聞こえる大きさの目安 (HeardLevel, dB)。ここから変わった分を案内する
     float volRefBelow = float.NaN; // 案内を始めたときの Windows の音量（最大から何 dB 下か）。「元に戻す」はここへ戻す
     float volNeed;                 // 元の大きさにするのに、今から上げる量 (dB)。マイナスなら下げる
     bool volAdjustShown, volRestoreShown;
@@ -1437,9 +1438,11 @@ class MainForm : Form
     {
         if (volLabel == null || graph == null || loading) return;
         float pre = HeardLevel();
+        float preamp = onBox.Checked ? Preamp() : 0f;
         if (float.IsNaN(volBase))
         {
             volBase = pre; // 起動したときの大きさを基準にする
+            volBasePreamp = preamp;
 #if UI_TEST
             // 見た目確認用のビルドだけ、基準を KNOBEQ_VOLBASE (dB) で決めておける（案内が出た状態を撮るため）
             string force = Environment.GetEnvironmentVariable("KNOBEQ_VOLBASE");
@@ -1468,20 +1471,30 @@ class MainForm : Form
             return;
         }
 
+        // 「音割れを防ぐため」と書くのは、起動したときより Preamp で下げている量が増えたときだけ。
+        // つまみを下げて小さくなっただけなら、音割れとは関係ないので「EQ で」と書く
+        bool clipping = volBasePreamp - preamp >= 0.5f;
         string text;
         volAdjustShown = volAdjustDone = false;
         if (Math.Abs(volNeed) < 0.5f)
         {
             // 合わせ終えた
-            text = L.T("音量を合わせてあります", "Volume is matched") + "\n" +
-                   L.T("（音割れ防止で " + Fmt(Math.Abs(lowered)) + " dB 下がった分を、Windows の音量で戻しました）",
-                       "(Windows volume makes up the " + Fmt(Math.Abs(lowered)) + " dB lowered to prevent clipping)");
+            string done = Fmt(Math.Abs(lowered)) + " dB";
+            text = L.T("音量を合わせてあります", "Volume is matched") + "\n" + (lowered < 0
+                ? L.T("（EQ で約 " + done + " 上がった分を、Windows の音量で下げました）",
+                      "(Windows volume offsets the EQ's about " + done + " boost)")
+                : clipping
+                ? L.T("（音割れ防止で約 " + done + " 下がった分を、Windows の音量で戻しました）",
+                      "(Windows volume makes up the about " + done + " lowered to prevent clipping)")
+                : L.T("（EQ で約 " + done + " 下がった分を、Windows の音量で戻しました）",
+                      "(Windows volume makes up the about " + done + " lowered by the EQ)"));
         }
         else
         {
             string db = Fmt(Math.Abs(volNeed)) + " dB";
-            text = volNeed > 0 ? L.T("音割れを防ぐため、音量が " + db + " 下がっています", "Volume is " + db + " lower to prevent clipping")
-                               : L.T("音量が " + db + " 上がっています", "Volume is " + db + " higher");
+            text = volNeed < 0 ? L.T("EQ で音量が約 " + db + " 上がっています", "The EQ makes it about " + db + " louder")
+                 : clipping    ? L.T("音割れを防ぐため、音量が約 " + db + " 下がっています", "Volume is about " + db + " lower to prevent clipping")
+                               : L.T("EQ で音量が約 " + db + " 下がっています", "The EQ makes it about " + db + " quieter");
             int from = (int)Math.Round(percent);
             if (canRead && (below > 0.05f || volNeed < 0))
             {
