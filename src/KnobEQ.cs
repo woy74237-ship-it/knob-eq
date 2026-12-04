@@ -1230,8 +1230,9 @@ class MainForm : Form
         enhSlider.ValueChanged += delegate { UpdateEnhancer(); ScheduleSave(); };
         Controls.Add(enhSlider);
         enhValue = AddLabel("50", 0, 0, 34, 10f, FontStyle.Regular, ContentAlignment.MiddleRight);
-        string enhTip = L.T("低音と高音を少し持ち上げ、左右の広がりを足します。\nスライダーで強さを調整（ホイールでも動きます）",
-                            "Adds a little low-end warmth, high-end sparkle and stereo width.\nUse the slider (or mouse wheel) to set the strength");
+        // 中身（低音・高音・広がり）はあえて書かず、聴いて確かめてもらう
+        string enhTip = L.T("いつもの音を、少しだけ豊かに\nスライダーで強さを調整（ホイールでも動きます）",
+                            "Makes your music a little richer\nUse the slider (or mouse wheel) to set the strength");
         tip.SetToolTip(enhBox, enhTip);
         tip.SetToolTip(enhSlider, enhTip);
         volLabel = AddLabel("", 0, 0, 100, 8.5f, FontStyle.Regular, ContentAlignment.MiddleLeft);
