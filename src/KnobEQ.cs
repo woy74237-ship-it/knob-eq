@@ -1135,7 +1135,7 @@ class MainForm : Form
     Button volAdjustBtn, volRestoreBtn; // 「音量を上げる／下げる」と「元に戻す」
     float volBasePreamp;           // 起動したときの Preamp (dB)。音割れ防止で下げた量が増えたかを見る
     float volBase = float.NaN;    // 起動したときの聞こえる大きさの目安 (HeardLevel, dB)。ここから変わった分を案内する
-    float volRefBelow = float.NaN; // 案内を始めたときの Windows の音量（最大から何 dB 下か）。「元に戻す」はここへ戻す
+    float volByButton;             // ボタンで Windows の音量を動かした量 (dB、上げたらプラス)。手で動かした分は含めない。「元に戻す」はこの分だけ戻す
     float volNeed;                 // 元の大きさにするのに、今から上げる量 (dB)。マイナスなら下げる
     bool volAdjustShown, volRestoreShown;
     bool volAdjustDone; // 「上げました／下げました」（押しても何もしない）を出している // ウィンドウ表示前は Visible が常に false を返すので、自前で覚えておく
@@ -1454,8 +1454,8 @@ class MainForm : Form
     // 聞こえる大きさを元に戻すには音量をどれだけ動かせばよいかを案内する
     //   Windows の音量に余裕があれば、音量の画面の数字の目安（例: 42 → 約 50）と「音量を上げる」ボタン
     //   Windows の音量が最大なら（外付けの DAC・アンプでよくある使い方）、アンプ側で上げる dB と段数の目安
-    // 案内を始めてから Windows の音量を動かした分（ボタンでも手でも）は、合わせた分として差し引く。
-    // 「元に戻す」で、案内を始めたときの Windows の音量に戻す
+    // ボタンで Windows の音量を動かした分は、合わせた分として差し引く。手で動かした分は、好みの音量に変えただけとみて数えない。
+    // 「元に戻す」で、ボタンで動かした分だけを戻す（手で動かした分はそのまま）
     void UpdateVolumeGuide()
     {
         if (volLabel == null || graph == null || loading) return;
@@ -1479,14 +1479,13 @@ class MainForm : Form
 
         float percent, below;
         bool canRead = AudioCheck.GetVolume(out percent, out below);
-        if (canRead && float.IsNaN(volRefBelow) && Math.Abs(lowered) >= 0.5f) volRefBelow = below; // 案内を始める
-        float raised = canRead && !float.IsNaN(volRefBelow) ? (float)Math.Round((volRefBelow - below) * 10) / 10 : 0f; // Windows で上げた量
+        float raised = (float)Math.Round(volByButton * 10) / 10; // ボタンで Windows の音量を上げた量
         volNeed = (float)Math.Round((lowered - raised) * 10) / 10;
 
         // 合わせる必要も、戻すものも無ければ、案内を消す
         if (Math.Abs(volNeed) < 0.5f && Math.Abs(raised) < 0.5f)
         {
-            volRefBelow = float.NaN;
+            volByButton = 0f;
             volLabel.Text = "";
             volAdjustShown = volRestoreShown = false;
             LayoutVolumeRow();
@@ -1575,14 +1574,28 @@ class MainForm : Form
         float percent, below;
         if (!AudioCheck.GetVolume(out percent, out below)) return;
         AudioCheck.SetVolume(below - volNeed);
+        volByButton += MovedSince(below); // 最大・最小で止まった場合も、実際に動いた分だけ覚える
         UpdateVolumeGuide();
     }
 
-    // 「元に戻す」: 案内を始めたときの Windows の音量に戻す
+    // 「元に戻す」: ボタンで動かした分だけ戻す（そのあと手で動かした分は残す）
     void RestoreVolume()
     {
-        if (!float.IsNaN(volRefBelow)) AudioCheck.SetVolume(volRefBelow);
+        float percent, below;
+        if (AudioCheck.GetVolume(out percent, out below))
+        {
+            AudioCheck.SetVolume(below + volByButton);
+            // 最大・最小で止まって戻しきれなかった分も、もう戻せないので忘れる
+            volByButton = 0f;
+        }
         UpdateVolumeGuide();
+    }
+
+    // Windows の音量が、before（最大から何 dB 下か）からどれだけ上がったか (dB)
+    static float MovedSince(float before)
+    {
+        float percent, below;
+        return AudioCheck.GetVolume(out percent, out below) ? before - below : 0f;
     }
 
     // ボタンは右端に縦に積む（横レイアウト）か、横に並べる（縦レイアウトは幅が狭いので、文章の下に並べる）
