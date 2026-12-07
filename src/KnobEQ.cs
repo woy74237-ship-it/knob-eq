@@ -474,6 +474,7 @@ class LevelSlider : Control
 }
 
 // サウンドエンハンサー: 強さ 1 つで、低音と高音を少し持ち上げ、こもりやすい帯域を少し下げ、左右の広がりを足す。
+// あわせて、ごく短い響き（下の Space）で奥行きも足す。
 // Apple Music の「サウンドエンハンサー」と同じ考え方の効果を、Equalizer APO のフィルターで作る（仕組みは独自）
 static class Enhancer
 {
@@ -500,6 +501,107 @@ static class Enhancer
         string a = (1 + Width(level)).ToString("0.###", CultureInfo.InvariantCulture);
         string w = Width(level).ToString("0.###", CultureInfo.InvariantCulture);
         return "Copy: L=" + a + "*L+-" + w + "*R R=" + a + "*R+-" + w + "*L";
+    }
+}
+
+// サウンドエンハンサーの響き: 小さな部屋のような、ごく短い反射と響きを足して、音に奥行きを出す（周波数特性ではなく時間の効果）。
+// Equalizer APO の Convolution で、KnobEQ が作った「響き」の WAV を畳み込む。
+// 左右で反射の時刻を変えて、左右に広がる感じを出す。響きは少しこもらせて（高音を落として）、耳に刺さらないようにする。
+// 響きの WAV は出力機器のサンプリングレートと同じでないと使われないので、よくあるレートの分をすべて作り、If で選ぶ
+static class Space
+{
+    // 384 kHz など、ハイレゾの DAC で使われる高いレートも含める
+    public static readonly int[] Rates = { 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000 };
+    // 最初の反射の大きさ（強さ 100 のとき）。後の反射ほど小さくする
+    // サウンドエンハンサーの強さで一緒に効かせる（響きの強さを別に選ぶと迷いやすいので、あえて選ばせない）。
+    // 聴き比べで、エンハンサー 50 のときに 0.036 がちょうどよかったので、強さ 100 で 0.072
+    const float MaxReflection = 0.072f;
+    static readonly double[] TimesL = { 7.3, 11.9, 17.1, 23.6, 31.2, 38.7 }; // ms
+    static readonly double[] TimesR = { 8.9, 13.4, 19.8, 26.1, 29.5, 41.3 };
+    const double TailStart = 0.030, TailLength = 0.300, Rt60 = 0.35; // 秒
+    const double Cutoff = 5000; // 響きの高音を落とす目安 (Hz)
+
+    public static string FileName(int rate) { return "knobeq-space-" + rate + ".wav"; }
+
+    // 響きを含めた 1 チャンネル分の応答（先頭が元の音そのもの）
+    static float[] Build(int rate, int level, bool right)
+    {
+        int n = (int)(rate * TailLength);
+        double[] wet = new double[n];
+        double a = MaxReflection * level / 100.0;
+        double[] times = right ? TimesR : TimesL;
+        for (int k = 0; k < times.Length; k++)
+        {
+            int at = (int)Math.Round(times[k] / 1000 * rate);
+            wet[at] += (k % 2 == 0 ? 1 : -1) * a * Math.Pow(0.7, k);
+        }
+        // 響きの尾: だんだん小さくなる雑音（左右で別の乱数にして、左右に広がる感じにする）
+        Random rnd = new Random(right ? 5678 : 1234);
+        double tail = a * 0.08;
+        for (int i = (int)(TailStart * rate); i < n; i++)
+        {
+            double t = (double)i / rate;
+            wet[i] += tail * (rnd.NextDouble() * 2 - 1) * Math.Exp(-6.9 * (t - TailStart) / Rt60);
+        }
+        // 響きだけ高音を落とす（1 次のローパス）
+        double c = Math.Exp(-2 * Math.PI * Cutoff / rate), y = 0;
+        float[] h = new float[n];
+        for (int i = 0; i < n; i++) { y = (1 - c) * wet[i] + c * y; h[i] = (float)y; }
+        h[0] += 1f; // 元の音
+        return h;
+    }
+
+    // 響きを足したことで増える音のエネルギー (dB)。Preamp と音量の案内に含める
+    static int cachedLevel = -1; static double cachedDb;
+    public static double BoostDb(int level)
+    {
+        if (level <= 0) return 0;
+        if (level == cachedLevel) return cachedDb; // 画面を描くたびに呼ばれるので、同じ強さなら計算し直さない
+        cachedLevel = level;
+        return cachedDb = ComputeBoostDb(level);
+    }
+
+    static double ComputeBoostDb(int level)
+    {
+        double sum = 0;
+        foreach (bool right in new[] { false, true })
+        {
+            float[] h = Build(48000, level, right);
+            double e = 0; foreach (float v in h) e += (double)v * v;
+            sum += e;
+        }
+        return 10 * Math.Log10(sum / 2);
+    }
+
+    // 6 つのレートの響きの WAV（2 チャンネル、32 ビット浮動小数点）を書く
+    public static void WriteFiles(string dir, int level)
+    {
+        foreach (int rate in Rates)
+        {
+            float[] l = Build(rate, level, false), r = Build(rate, level, true);
+            using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(dir, FileName(rate)))))
+            {
+                int data = l.Length * 2 * 4;
+                w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + data); w.Write(Encoding.ASCII.GetBytes("WAVE"));
+                w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)3); w.Write((short)2);
+                w.Write(rate); w.Write(rate * 8); w.Write((short)8); w.Write((short)32);
+                w.Write(Encoding.ASCII.GetBytes("data")); w.Write(data);
+                for (int i = 0; i < l.Length; i++) { w.Write(l[i]); w.Write(r[i]); }
+            }
+        }
+    }
+
+    // 設定ファイルに書く行（出力機器のサンプリングレートに合う WAV を選ぶ）
+    public static string ConfigLines()
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Rates.Length; i++)
+        {
+            sb.AppendLine((i == 0 ? "If: " : "ElseIf: ") + "sampleRate == " + Rates[i]);
+            sb.AppendLine("Convolution: " + FileName(Rates[i]));
+        }
+        sb.AppendLine("EndIf:");
+        return sb.ToString();
     }
 }
 
@@ -1130,6 +1232,7 @@ class MainForm : Form
     CheckBox enhBox;       // サウンドエンハンサーのオン／オフ
     LevelSlider enhSlider; // サウンドエンハンサーの強さ
     Label enhValue;
+    int spaceWritten = -1;   // 響きの WAV を書いたときのエンハンサーの強さ（変わったときだけ書き直す）
     // 音量のガイド: 音割れ防止で下げた分を、Windows の音量（上げられないときはアンプ側）で戻すよう案内する
     Label volLabel;
     Button volAdjustBtn, volRestoreBtn; // 「音量を上げる／下げる」と「元に戻す」
@@ -1241,7 +1344,7 @@ class MainForm : Form
         volRestoreBtn = AddButton(L.T("元に戻す", "Restore"), 0, 0, 80, 26);
         volRestoreBtn.Click += delegate { RestoreVolume(); };
         tip.SetToolTip(volAdjustBtn, L.T("Windows の音量を目安の分だけ動かします（音割れはしません）", "Changes the Windows volume by the suggested amount (no clipping)"));
-        tip.SetToolTip(volRestoreBtn, L.T("Windows の音量を、案内を始める前の大きさに戻します", "Puts the Windows volume back to where it was"));
+        tip.SetToolTip(volRestoreBtn, L.T("ボタンで動かした分だけ、Windows の音量を戻します", "Undoes the Windows volume change made by the button"));
         tip.SetToolTip(volLabel, L.T("EQ で持ち上げた分、音割れしないよう全体の音量を下げています（Preamp）。\n下げた分だけ音量を上げると、元の大きさで聴けます。\nWindows の音量を上げても音割れはしません。",
                                      "KnobEQ lowers the overall level by the amount the EQ boosts, so nothing clips (Preamp).\nRaise the volume by the same amount to hear it at the original loudness.\nRaising the Windows volume never causes clipping."));
         graph.Extra = Enhancer.Bands;
@@ -1313,8 +1416,7 @@ class MainForm : Form
         onBox.ForeColor = Theme.Label;
         enhBox.ForeColor = Theme.Label;
         enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
-        enhSlider.Invalidate();
-        volLabel.ForeColor = Theme.Label;
+        enhSlider.Invalidate();        volLabel.ForeColor = Theme.Label;
         warnLabel.BackColor = Theme.WarnBg;
         warnLabel.ForeColor = Theme.WarnText;
         StyleModeButton(volAdjustBtn, false);
@@ -1633,7 +1735,7 @@ class MainForm : Form
         enhSlider.Dimmed = !enhBox.Checked; // オフでも強さは変えられる（灰色で表示）
         enhValue.Text = enhSlider.Value.ToString();
         enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
-        graph.Badge = enhBox.Checked && enhSlider.Value > 0 ? "Enhancer " + enhSlider.Value : null;
+        graph.Badge = EnhancerActive ? "Enhancer " + enhSlider.Value : null;
         graph.Invalidate();
         UpdateVolumeGuide();
     }
@@ -1846,8 +1948,7 @@ class MainForm : Form
                         if (kv.StartsWith("mode=")) { threeMode = kv == "mode=3"; continue; }
                         if (kv.StartsWith("layout=")) { horizontal = kv == "layout=h"; continue; }
                         if (kv.StartsWith("enh=")) { enhSlider.Value = (int)Parse(kv.Substring(4)); continue; }
-                        if (kv.StartsWith("enhon=")) { enhBox.Checked = kv == "enhon=1"; continue; }
-                        bool three = kv.StartsWith("3:");
+                        if (kv.StartsWith("enhon=")) { enhBox.Checked = kv == "enhon=1"; continue; }                        bool three = kv.StartsWith("3:");
                         string name = kv.Substring(three ? 2 : 0, eq - (three ? 2 : 0));
                         Band b = Find(name);
                         if (b == null) continue;
@@ -1905,6 +2006,8 @@ class MainForm : Form
     float Preamp()
     {
         double peak = graph.PeakBoostDb();
+        // サウンドエンハンサーの響きで増えるエネルギーの分も下げる
+        if (EnhancerActive) peak += Space.BoostDb(enhSlider.Value);
         // サウンドエンハンサーの左右の広がりの分は下げない（オン／オフで音量が変わりすぎないように）。
         // 片側だけに大きく鳴る音はまれなので、音割れはほぼ起きない
         return -(float)(Math.Ceiling(peak * 10 - 1e-6) / 10) + 0f; // + 0f で "-0.0" 表示を避ける
@@ -1924,11 +2027,11 @@ class MainForm : Form
             double w = Enhancer.Width(enhSlider.Value), side = 0.1;
             level += 10 * Math.Log10((1 + side * (1 + 2 * w) * (1 + 2 * w)) / (1 + side));
         }
+        if (EnhancerActive) level += Space.BoostDb(enhSlider.Value); // 響きで増えた分（Preamp で下げた分と打ち消し合う）
         return (float)level;
     }
 
     bool EnhancerActive { get { return enhBox.Checked && enhSlider.Value > 0; } }
-
     // Equalizer APO の 1 行（例: "Filter: ON PK Fc 300 Hz Gain 2.0 dB Q 1.0"）
     static string FilterLine(Band b, float gain)
     {
@@ -1948,8 +2051,7 @@ class MainForm : Form
             if (b.InThree) state.Append(" 3:" + b.Name + "=" + Fmt(b.Value3));
         state.Append(threeMode ? " mode=3" : " mode=6");
         state.Append(horizontal ? " layout=h" : " layout=v");
-        state.Append(" enh=" + enhSlider.Value + " enhon=" + (enhBox.Checked ? "1" : "0"));
-        state.Append(on ? " on" : " off");
+        state.Append(" enh=" + enhSlider.Value + " enhon=" + (enhBox.Checked ? "1" : "0"));        state.Append(on ? " on" : " off");
 
         StringBuilder sb = new StringBuilder();
         sb.AppendLine(L.T("# KnobEQ が自動生成するファイルです（手で編集しても上書きされます）", "# Generated by KnobEQ (manual edits will be overwritten)"));
@@ -1971,6 +2073,13 @@ class MainForm : Form
                 sb.AppendLine("# Sound Enhancer " + enhSlider.Value);
                 foreach (Band b in Enhancer.Bands) sb.AppendLine(FilterLine(b, Enhancer.Gain(b, enhSlider.Value)));
                 sb.AppendLine(Enhancer.CopyLine(enhSlider.Value));
+                // ごく短い響きで奥行きを足す。響きの WAV は、強さが変わったときだけ書き直す（Equalizer APO は書き換わると読み直す）
+                try
+                {
+                    if (spaceWritten != enhSlider.Value) { Space.WriteFiles(configDir, enhSlider.Value); spaceWritten = enhSlider.Value; }
+                    sb.Append(Space.ConfigLines());
+                }
+                catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
             }
         }
         try { File.WriteAllText(eqFile, sb.ToString(), new UTF8Encoding(false)); }
