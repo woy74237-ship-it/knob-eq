@@ -365,8 +365,24 @@ class Knob : Control
         Value = dragStart + (dragY - e.Y) * step;
     }
     protected override void OnMouseUp(MouseEventArgs e) { dragging = false; Capture = false; }
-    protected override void OnMouseWheel(MouseEventArgs e) { Value = value + (e.Delta > 0 ? 0.5f : -0.5f); }
+    protected override void OnMouseWheel(MouseEventArgs e) { Focus(); Value = value + (e.Delta > 0 ? 0.5f : -0.5f); }
     protected override void OnDoubleClick(EventArgs e) { Value = 0f; } // ダブルクリックで 0 に戻す
+
+    // 上下キーで 0.1 dB ずつ動かす（クリックかホイールで選んだつまみが対象）
+    protected override bool IsInputKey(Keys keyData)
+    {
+        if (keyData == Keys.Up || keyData == Keys.Down) return true;
+        return base.IsInputKey(keyData);
+    }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Up) { Value = value + 0.1f; e.Handled = true; }
+        else if (e.KeyCode == Keys.Down) { Value = value - 0.1f; e.Handled = true; }
+        base.OnKeyDown(e);
+    }
+    // 選んでいるつまみは輪を少し明るくして、キーで動くのがどれか分かるようにする
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
 
     // チューニングガイドが示す目安の範囲 (dB)
     public bool HasHint;
@@ -386,7 +402,7 @@ class Knob : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float size = Math.Min(Width, Height) - 6;
         float cx = Width / 2f, cy = Height / 2f, r = size / 2f;
-        using (Pen p = new Pen(Theme.Ring, 3f))
+        using (Pen p = new Pen(Focused ? Theme.Value : Theme.Ring, 3f))
             g.DrawEllipse(p, cx - r, cy - r, size, size);
 
         // チューニングガイドの目安: 輪の上に、目安の範囲をアクセントカラーの太い弧で描く
