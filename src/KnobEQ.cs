@@ -483,16 +483,27 @@ static class Enhancer
         new Band("EnhMud",  "PK", 350,  0.8f, false), // こもりを少し取る
         new Band("EnhHigh", "HS", 9000, 0.7f, false), // 高音の明るさ・空気感
     };
-    static readonly float[] MaxGain = { 4.5f, -1.0f, 3.5f };
-    const float MaxWidth = 0.3f; // 左右の差を足す割合（強さ 100 のとき）
+    // 趣の違う 4 種類。どれも EQ と左右の広がりだけで作る（つまみで作れない効果は足さない）
+    //   バランス: 全体を少しずつ豊かに  あたたか: 厚みのある、やわらかい音（暖色系）
+    //   クリア: すっきり、くっきり（寒色系）  ライブ: 広がりと臨場感を強めに
+    public static string[] StyleNames { get { return new[] { L.T("バランス", "Balanced"), L.T("あたたか", "Warm"), L.T("クリア", "Clear"), L.T("ライブ", "Live") }; } }
+    public static readonly string[] StyleIds = { "Balanced", "Warm", "Clear", "Live" }; // グラフの表示用（言語によらない）
+    static readonly float[][] MaxGain = {
+        new[] { 4.5f, -1.0f, 3.5f },
+        new[] { 5.5f,  0.0f, 1.5f },
+        new[] { 2.5f, -2.0f, 4.5f },
+        new[] { 4.0f, -1.0f, 3.0f },
+    };
+    static readonly float[] MaxWidth = { 0.3f, 0.2f, 0.3f, 0.45f }; // 左右の差を足す割合（強さ 100 のとき）
+    public static int Style; // 今の種類（StyleNames の番号）
 
     public static float Gain(Band b, int level)
     {
-        for (int i = 0; i < Bands.Length; i++) if (Bands[i] == b) return (float)Math.Round(MaxGain[i] * level / 100f * 10f) / 10f;
+        for (int i = 0; i < Bands.Length; i++) if (Bands[i] == b) return (float)Math.Round(MaxGain[Style][i] * level / 100f * 10f) / 10f;
         return 0f;
     }
 
-    public static float Width(int level) { return MaxWidth * level / 100f; }
+    public static float Width(int level) { return MaxWidth[Style] * level / 100f; }
 
     // 左右の差を強める（L = (1+w)L - wR）。真ん中の音（ボーカルなど）は変わらない
     public static string CopyLine(int level)
@@ -1104,6 +1115,50 @@ class MainForm : Form
         menu.Show(supportBtn, new Point(supportBtn.Width, supportBtn.Height), ToolStripDropDownDirection.BelowLeft);
     }
 
+    // サウンドエンハンサーの種類を選ぶメニュー（説明はあえて短く、聴いて選んでもらう）
+    void ShowEnhancerStyles()
+    {
+        string[] notes = {
+            L.T("全体を少しずつ豊かに", "A little richer all around"),
+            L.T("厚みのある、やわらかい音", "Fuller and softer"),
+            L.T("すっきり、くっきり", "Crisp and clear"),
+            L.T("広がりと臨場感を強めに", "Wider, more like being there"),
+        };
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Renderer = new ToolStripProfessionalRenderer(new ThemeMenuColors());
+        menu.BackColor = Theme.Panel;
+        menu.ShowImageMargin = false;
+        menu.Font = new Font("Segoe UI", 9.5f);
+        for (int i = 0; i < notes.Length; i++)
+        {
+            int index = i;
+            // 今の種類は色と太字で示す
+            ToolStripMenuItem item = new ToolStripMenuItem(Enhancer.StyleNames[i] + "\n" + notes[i]);
+            item.ForeColor = i == Enhancer.Style ? Theme.Accent : Theme.Value;
+            if (i == Enhancer.Style) item.Font = new Font(menu.Font, FontStyle.Bold);
+            item.Padding = new Padding(4, 4, 4, 4);
+            item.Click += delegate { SetEnhancerStyle(index); };
+            menu.Items.Add(item);
+        }
+        menu.Closed += delegate { BeginInvoke((MethodInvoker)menu.Dispose); };
+        menu.Show(enhStyleBtn, new Point(0, enhStyleBtn.Height));
+    }
+
+    void SetEnhancerStyle(int index)
+    {
+        if (index == Enhancer.Style) return;
+        Enhancer.Style = index;
+        UpdateEnhancerStyleText();
+        UpdateEnhancer();
+        ScheduleSave();
+    }
+
+    void UpdateEnhancerStyleText()
+    {
+        enhStyleBtn.Text = Enhancer.StyleNames[Enhancer.Style] + " ▾";
+        if (IsHandleCreated) DoLayout(); // 名前の長さでボタンの幅が変わる
+    }
+
     static void AddSupportItem(ContextMenuStrip menu, string title, string note, string url)
     {
         ToolStripMenuItem item = new ToolStripMenuItem(title + "\n" + note);
@@ -1128,6 +1183,7 @@ class MainForm : Form
     Timer checkTimer = new Timer();
     CheckBox onBox;
     CheckBox enhBox;       // サウンドエンハンサーのオン／オフ
+    Button enhStyleBtn;    // サウンドエンハンサーの種類（バランス／あたたか／クリア／ライブ）
     LevelSlider enhSlider; // サウンドエンハンサーの強さ
     Label enhValue;
     // 音量のガイド: 音割れ防止で下げた分を、Windows の音量（上げられないときはアンプ側）で戻すよう案内する
@@ -1235,6 +1291,11 @@ class MainForm : Form
                             "Makes your music a little richer\nUse the slider (or mouse wheel) to set the strength");
         tip.SetToolTip(enhBox, enhTip);
         tip.SetToolTip(enhSlider, enhTip);
+        enhStyleBtn = AddButton("", 0, 0, 80, 24);
+        enhStyleBtn.Font = new Font("Segoe UI", 8.5f);
+        enhStyleBtn.Click += delegate { ShowEnhancerStyles(); };
+        tip.SetToolTip(enhStyleBtn, L.T("サウンドエンハンサーの種類を選ぶ", "Choose the enhancer style"));
+        UpdateEnhancerStyleText();
         volLabel = AddLabel("", 0, 0, 100, 8.5f, FontStyle.Regular, ContentAlignment.MiddleLeft);
         volAdjustBtn = AddButton("", 0, 0, 96, 26);
         volAdjustBtn.Click += delegate { AdjustVolume(); };
@@ -1319,7 +1380,8 @@ class MainForm : Form
         warnLabel.ForeColor = Theme.WarnText;
         StyleModeButton(volAdjustBtn, false);
         StyleModeButton(volRestoreBtn, false);
-        foreach (Button btn in new Button[] { supportBtn, layoutBtn, mode3Btn, mode6Btn, hintBtn, reset, volAdjustBtn, volRestoreBtn })
+        StyleModeButton(enhStyleBtn, false);
+        foreach (Button btn in new Button[] { supportBtn, layoutBtn, mode3Btn, mode6Btn, hintBtn, reset, volAdjustBtn, volRestoreBtn, enhStyleBtn })
         {
             btn.FlatAppearance.BorderColor = Theme.Ring;
             btn.FlatAppearance.MouseOverBackColor = Theme.Panel;
@@ -1633,7 +1695,7 @@ class MainForm : Form
         enhSlider.Dimmed = !enhBox.Checked; // オフでも強さは変えられる（灰色で表示）
         enhValue.Text = enhSlider.Value.ToString();
         enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
-        graph.Badge = enhBox.Checked && enhSlider.Value > 0 ? "Enhancer " + enhSlider.Value : null;
+        graph.Badge = enhBox.Checked && enhSlider.Value > 0 ? "Enhancer " + (Enhancer.Style > 0 ? Enhancer.StyleIds[Enhancer.Style] + " " : "") + enhSlider.Value : null;
         graph.Invalidate();
         UpdateVolumeGuide();
     }
@@ -1714,11 +1776,15 @@ class MainForm : Form
         int bottom = knobTop + rows * Step;
 
         // サウンドエンハンサーの行。横レイアウトは 1 行、縦レイアウトは名前の下にスライダーを置く
+        // 種類の切り替えは名前のすぐ右に置く
         int enhW = enhBox.PreferredSize.Width;
         enhBox.Location = new Point(20, bottom + 4);
+        enhStyleBtn.Width = Math.Max(76, TextRenderer.MeasureText(enhStyleBtn.Text, enhStyleBtn.Font).Width + 16);
+        enhStyleBtn.Location = new Point(20 + enhW + 6, enhBox.Top + (enhBox.PreferredSize.Height - enhStyleBtn.Height) / 2);
         if (horizontal)
         {
-            enhSlider.Bounds = new Rectangle(20 + enhW + 12, bottom + 4, width - Edge - 46 - (20 + enhW + 12), 22);
+            int sx = enhStyleBtn.Right + 12;
+            enhSlider.Bounds = new Rectangle(sx, bottom + 4, width - Edge - 46 - sx, 22);
             bottom += 30;
         }
         else
@@ -1847,6 +1913,12 @@ class MainForm : Form
                         if (kv.StartsWith("layout=")) { horizontal = kv == "layout=h"; continue; }
                         if (kv.StartsWith("enh=")) { enhSlider.Value = (int)Parse(kv.Substring(4)); continue; }
                         if (kv.StartsWith("enhon=")) { enhBox.Checked = kv == "enhon=1"; continue; }
+                        if (kv.StartsWith("enhtype="))
+                        {
+                            int t = Array.IndexOf(Enhancer.StyleIds, kv.Substring(8));
+                            if (t >= 0) { Enhancer.Style = t; UpdateEnhancerStyleText(); }
+                            continue;
+                        }
                         bool three = kv.StartsWith("3:");
                         string name = kv.Substring(three ? 2 : 0, eq - (three ? 2 : 0));
                         Band b = Find(name);
@@ -1948,7 +2020,7 @@ class MainForm : Form
             if (b.InThree) state.Append(" 3:" + b.Name + "=" + Fmt(b.Value3));
         state.Append(threeMode ? " mode=3" : " mode=6");
         state.Append(horizontal ? " layout=h" : " layout=v");
-        state.Append(" enh=" + enhSlider.Value + " enhon=" + (enhBox.Checked ? "1" : "0"));
+        state.Append(" enh=" + enhSlider.Value + " enhon=" + (enhBox.Checked ? "1" : "0") + " enhtype=" + Enhancer.StyleIds[Enhancer.Style]);
         state.Append(on ? " on" : " off");
 
         StringBuilder sb = new StringBuilder();
@@ -1968,7 +2040,7 @@ class MainForm : Form
             }
             if (EnhancerActive)
             {
-                sb.AppendLine("# Sound Enhancer " + enhSlider.Value);
+                sb.AppendLine("# Sound Enhancer " + Enhancer.StyleIds[Enhancer.Style] + " " + enhSlider.Value);
                 foreach (Band b in Enhancer.Bands) sb.AppendLine(FilterLine(b, Enhancer.Gain(b, enhSlider.Value)));
                 sb.AppendLine(Enhancer.CopyLine(enhSlider.Value));
             }
