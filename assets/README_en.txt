@@ -41,6 +41,7 @@ The app follows your Windows display language (Japanese or English).
 
   - Drag up/down        ... change the value (hold Shift for fine control)
   - Mouse wheel         ... change by 0.5 dB
+  - Up / Down keys      ... change the clicked knob by 0.1 dB
   - Double-click        ... reset to 0 dB
   - EQ ON               ... turn off to bypass the EQ (for A/B comparison)
   - Reset               ... reset all knobs in the current mode to 0 dB
@@ -59,6 +60,22 @@ The app follows your Windows display language (Japanese or English).
   Click "Guide" and pick what you want, such as "Remove muddiness" or
   "Feel the deep bass rumble". KnobEQ shows which knobs to turn and by how much.
   "Apply suggestion" moves the knobs to the suggested values at once.
+
+
+* Sound Enhancer
+
+  Check it to make your music a little richer.
+  Use the button next to its name to pick a style: Balanced, Warm, Clear or Live.
+  Use the slider (or mouse wheel) to set the strength.
+
+
+* Volume guide
+
+  Boosting with the EQ lowers the overall level automatically to prevent clipping.
+  When the loudness you hear changes, KnobEQ shows by how much below the knobs.
+  "Raise" turns the Windows volume up by the suggested amount
+  ("Restore" undoes only what the button changed).
+  If the Windows volume is already at 100, it tells you how far to turn your amp.
 
 
 * If the sound doesn't change

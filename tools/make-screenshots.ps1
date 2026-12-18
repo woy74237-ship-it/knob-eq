@@ -86,7 +86,8 @@ try {
   $six = 'Treble=3.0 High-Mid=1.5 Mid=0.0 Low-Mid=-2.0 Bass=4.0 Sub=3.0'
   $three = '3:Treble=3.0 3:Mid=-2.0 3:Bass=5.0'
 
-  Scene "$six $three mode=6 layout=h" 'none' { param($p, $main) Save-Both (Capture $main) 'main.png' }
+  # メインの写真では、サウンドエンハンサーも入れて見せる
+  Scene "$six $three mode=6 layout=h enh=60 enhon=1 enhtype=Balanced" 'none' { param($p, $main) Save-Both (Capture $main) 'main.png' }
   Scene "$six $three mode=3 layout=v" 'none' { param($p, $main) Save-Both (Capture $main) 'three.png' }
   Scene "$six $three mode=3 layout=h" 'off' { param($p, $main) Save-Both (Capture $main) 'warning.png' }
 

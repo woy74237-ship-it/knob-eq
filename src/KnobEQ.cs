@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("KnobEQ")]
 [assembly: AssemblyDescription("Knob-style equalizer for Equalizer APO")]
 [assembly: AssemblyCopyright("© 2026 Walt-Owen")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 
 // 画面の言語。Windows の表示言語が日本語なら日本語、それ以外は英語
 static class L

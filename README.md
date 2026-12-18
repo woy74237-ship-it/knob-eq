@@ -35,7 +35,9 @@ A simple knob-style front end for Equalizer APO, the free system-wide equalizer 
 |---|---|
 | 上下ドラッグ | 値を変更（Shift を押しながらで微調整） |
 | マウスホイール | 0.5 dB ずつ変更 |
+| ↑ / ↓ キー | クリックしたつまみを 0.1 dB ずつ変更（対象のつまみは輪が明るくなります） |
 | ダブルクリック | 0 dB に戻す |
+| サウンドエンハンサー | いつもの音を、少しだけ豊かに（下の説明を参照） |
 | EQ ON | オフにするとバイパス（聴き比べ用） |
 | ヒント | チューニングガイドを開く／閉じる |
 | Reset | 今のモードのつまみをすべて 0 dB に戻す |
@@ -74,9 +76,37 @@ A simple knob-style front end for Equalizer APO, the free system-wide equalizer 
 | ボーカルを前に出したい | High-Mid +2、Mid +1、Low-Mid −1 | Mid +2 |
 | 刺さる音をやわらげたい | High-Mid −2〜−3、Treble −1〜−2 | Treble −2、Mid −1 |
 | 音に厚みがほしい | Low-Mid +2、Bass +1 | Bass +2、Mid +1 |
+| 暖色系の音にしたい | Low-Mid +1〜+2、Bass +1、High-Mid −1、Treble −1〜−2 | Bass +2、Treble −2 |
+| 寒色系の音にしたい | Low-Mid −1〜−2、High-Mid +1、Treble +1〜+2 | Bass −1、Treble +2 |
 | 小さい音量でも迫力がほしい | Sub +2、Bass +2、Treble +2 | Bass +3、Treble +2 |
 
 目安はあくまで出発点です。当てはめたあとは、聴きながら好みに合わせて調整してください。
+
+### サウンドエンハンサー
+
+チェックを入れると、いつもの音を少しだけ豊かにします。つまみの設定に上乗せして効きます。
+
+- 名前の右のボタンで、趣の違う 4 種類から選べます。
+
+  | 種類 | 趣 |
+  |---|---|
+  | バランス | 全体を少しずつ豊かに |
+  | あたたか | 厚みのある、やわらかい音 |
+  | クリア | すっきり、くっきり |
+  | ライブ | 広がりと臨場感を強めに |
+
+- 強さはスライダー（マウスホイールでも動きます）で調整します。チェックを外していても、強さは先に決めておけます。
+- 中身は、つまみと同じ EQ と、左右の広がりだけで作っています。効かせているあいだは、グラフにもカーブが重なります。
+
+### 音量の案内
+
+EQ で持ち上げると、音割れを防ぐために全体の音量が自動で下がります（Preamp）。
+起動したときより聞こえる大きさが変わったら、グラフの下に「約 X dB 下がっています」のように表示します。
+
+- 「音量を上げる」を押すと、目安の分だけ Windows の音量を上げます（Windows の音量を上げても音割れはしません）。
+  押したあとは「上げました」と表示され、「元に戻す」でボタンで動かした分だけを戻せます。
+- 目安は、持ち上げた帯域で大きく聞こえる分も含めて見積もり、その 9 割だけ動かします（大きい音ほど良く聞こえやすいため、少し控えめにしています）。
+- Windows の音量が 100 のとき（外付けの DAC・アンプを使っている場合など）は Windows の音量は動かさず、アンプ側で上げる dB と段数の目安を表示します。
 
 ### EQ が効かないときの注意表示
 
@@ -162,7 +192,7 @@ Windows に標準で入っている C# コンパイラを使うので、追加�
 - 実行ファイルには署名がないため、初回起動時に Windows SmartScreen の警告が出ることがあります。
 
 ## 開発の支援
-。気に入っていただけたら、[OFUSE](https://ofuse.me/c0fdccc4) から応援していただけるとうれしいです（海外からは [Ko-fi](https://ko-fi.com/waltowen404923) もご利用いただけます）。
+KnobEQ は無料でお使いいただけます。気に入っていただけたら、[OFUSE](https://ofuse.me/c0fdccc4) から応援していただけるとうれしいです（海外からは [Ko-fi](https://ko-fi.com/waltowen404923) もご利用いただけます）。
 
 ## ライセンス
 
@@ -180,8 +210,10 @@ The app follows your Windows display language (Japanese or English).
 
 ### Features
 
-- **Just turn the knobs** — drag up/down or scroll; double-click to reset to 0 dB
-- **Tuning guide** — pick what you want ("Remove muddiness", "Feel the deep bass rumble", …) and KnobEQ highlights which knobs to turn and by how much, with the target curve on the graph
+- **Just turn the knobs** — drag up/down or scroll; click a knob and use the ↑ / ↓ keys for 0.1 dB steps; double-click to reset to 0 dB
+- **Tuning guide** — pick what you want ("Remove muddiness", "Feel the deep bass rumble", "Warmer tone", …) and KnobEQ highlights which knobs to turn and by how much, with the target curve on the graph
+- **Sound Enhancer** — makes your music a little richer, in four styles (Balanced, Warm, Clear, Live) with a strength slider. Built only from EQ and stereo width, like the knobs
+- **Volume guide** — when the automatic preamp makes things quieter, it tells you by how much and can raise the Windows volume to match (or tells you how far to turn your amp if Windows is already at 100)
 - **3 or 6 knobs** — a simple tone control (Treble / Mid / Bass) or six bands (Sub to Treble); each mode remembers its own settings
 - **Response graph and automatic preamp** — see what your settings do, and avoid clipping (overlapping bands are taken into account)
 - **Tells you why it isn't working** — detects when "Audio enhancements" are off or Equalizer APO isn't installed for the current output device
