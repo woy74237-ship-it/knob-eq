@@ -674,7 +674,7 @@ class Band
     public float ActiveQ; // 今のモードで使う Q。シェルフで 0 なら Equalizer APO の標準の傾き
     public string ActiveFilter; // 今のモードで使うフィルターの形
     public float Value6, Value3; // モードごとに覚えておく値 (dB)。つまみには今のモードの値を表示する
-    public Knob Knob; public Label NameLabel, ValueLabel;
+    public Knob Knob; public Label NameLabel, ValueLabel, EffectLabel;
     // 画面に出す名前（例: "Low-Mid  300"、"Treble  8k"）
     public string DisplayName { get { return Name + "  " + (Freq >= 1000 ? (Freq / 1000) + "k" : Freq.ToString()); } }
     public Band(string name, string filter, int freq, float q, bool inThree, float threeQ = 0f, string threeFilter = null)
@@ -1204,6 +1204,7 @@ class MainForm : Form
     Label enhValue;
     // 音量のガイド: 音割れ防止で下げた分を、Windows の音量（上げられないときはアンプ側）で戻すよう案内する
     Label volLabel;
+    Label detailLabel; // つまみの下の行: 選んでいるつまみの詳しい説明（どの楽器・どんな音が変わるか）
     Button volAdjustBtn, volRestoreBtn; // 「音量を上げる／下げる」と「元に戻す」
     float volBasePreamp;           // 起動したときの Preamp (dB)。音割れ防止で下げた量が増えたかを見る
     float volBase = float.NaN;    // 起動したときの聞こえる大きさの目安 (HeardLevel, dB)。ここから変わった分を案内する
@@ -1272,6 +1273,7 @@ class MainForm : Form
 
             b.NameLabel = AddLabel(b.DisplayName, 0, 0, 105, 10f, FontStyle.Regular, ContentAlignment.MiddleCenter);
             b.ValueLabel = AddLabel("0.0", 0, 0, 105, 20f, FontStyle.Regular, ContentAlignment.MiddleCenter);
+            b.EffectLabel = AddLabel("", 0, 0, 105, 9f, FontStyle.Regular, ContentAlignment.MiddleCenter);
 
             tip.SetToolTip(b.Knob, L.T("上下ドラッグ / ホイールで調整（Shift で微調整）\nダブルクリックで 0 dB",
                                        "Drag up/down or scroll to adjust (hold Shift for fine control)\nDouble-click to reset to 0 dB"));
@@ -1282,8 +1284,12 @@ class MainForm : Form
                 UpdateLabels();
                 ScheduleSave();
             };
+            // 効果の一言は、選んでいる（フォーカスのある）つまみにだけ出す
+            b.Knob.GotFocus += delegate { UpdateEffect(b); };
+            b.Knob.LostFocus += delegate { UpdateEffect(b); };
         }
-
+        // つまみ以外の何もない所をクリックしたら、つまみの選択を外す（一言も消える）
+        MouseDown += delegate { ActiveControl = null; };
         onBox = new CheckBox();
         onBox.Text = "EQ ON";
         onBox.Checked = true;
@@ -1313,6 +1319,7 @@ class MainForm : Form
         tip.SetToolTip(enhStyleBtn, L.T("サウンドエンハンサーの種類を選ぶ", "Choose the enhancer style"));
         UpdateEnhancerStyleText();
         volLabel = AddLabel("", 0, 0, 100, 8.5f, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        detailLabel = AddLabel("", 0, 0, 100, 8.5f, FontStyle.Regular, ContentAlignment.TopLeft);
         volAdjustBtn = AddButton("", 0, 0, 96, 26);
         volAdjustBtn.Click += delegate { AdjustVolume(); };
         volRestoreBtn = AddButton(L.T("元に戻す", "Restore"), 0, 0, 80, 26);
@@ -1385,8 +1392,10 @@ class MainForm : Form
         {
             b.NameLabel.ForeColor = Theme.Label;
             b.ValueLabel.ForeColor = Theme.Value;
+            b.EffectLabel.ForeColor = Theme.Label;
             b.Knob.Invalidate();
         }
+        UpdateDetail();
         onBox.ForeColor = Theme.Label;
         enhBox.ForeColor = Theme.Label;
         enhValue.ForeColor = enhBox.Checked ? Theme.Value : Theme.Label;
@@ -1780,16 +1789,27 @@ class MainForm : Form
             b.ActiveQ = threeMode && b.ThreeQ > 0 ? b.ThreeQ : b.Q;
             b.ActiveFilter = threeMode && b.ThreeFilter != null ? b.ThreeFilter : b.Filter;
             bool show = IsActive(b);
-            b.Knob.Visible = b.NameLabel.Visible = b.ValueLabel.Visible = show;
+            b.Knob.Visible = b.NameLabel.Visible = b.ValueLabel.Visible = b.EffectLabel.Visible = show;
             if (!show) continue;
             int x = Edge + (index % cols) * CellWidth, y = knobTop + (index / cols) * Step;
             b.Knob.Location = new Point(x + 13, y);            // つまみは左
             b.NameLabel.Location = new Point(x + 108, y + 2);  // 名前と値は右
             b.ValueLabel.Location = new Point(x + 108, y + 28);
+            b.EffectLabel.Location = new Point(x + 108, y + 64); // 効果の一言は値の下
             index++;
         }
         int rows = (index + cols - 1) / cols;
         int bottom = knobTop + rows * Step;
+
+        // 詳しい説明の行。どのつまみの説明が入っても収まる高さを先に取っておく（選ぶたびにウィンドウの大きさが変わらないように）
+        int detailW = width - 40;
+        int detailH = 0;
+        foreach (Band b in bands)
+            if (IsActive(b))
+                detailH = Math.Max(detailH, TextRenderer.MeasureText(DetailText(b), detailLabel.Font, new Size(detailW, 0), TextFormatFlags.WordBreak).Height);
+        detailLabel.Bounds = new Rectangle(20, bottom - 8, detailW, detailH + 2);
+        bottom = detailLabel.Bottom + 10;
+        UpdateDetail();
 
         // サウンドエンハンサーの行。横レイアウトは 1 行、縦レイアウトは名前の下にスライダーを置く
         // 種類の切り替えは名前のすぐ右に置く
@@ -1879,10 +1899,99 @@ class MainForm : Form
 
     void UpdateLabels()
     {
-        foreach (Band b in bands) b.ValueLabel.Text = Fmt(b.Knob.Value);
+        foreach (Band b in bands)
+        {
+            b.ValueLabel.Text = Fmt(b.Knob.Value);
+            b.EffectLabel.Text = b.Knob.Focused ? EffectText(b, b.Knob.Value) : "";
+        }
         if (graph != null) graph.Invalidate();
         UpdateVolumeGuide();
         if (guide != null) guide.UpdateButtons();
+    }
+
+    void UpdateEffect(Band b)
+    {
+        b.EffectLabel.Text = b.Knob.Focused ? EffectText(b, b.Knob.Value) : "";
+        UpdateDetail();
+    }
+
+    // つまみの下の行に、選んでいるつまみの詳しい説明を出す。選んでいなければ案内を薄く出す
+    void UpdateDetail()
+    {
+        if (detailLabel == null) return;
+        Band sel = null;
+        foreach (Band b in bands) if (b.Knob.Focused && IsActive(b)) sel = b;
+        detailLabel.Text = sel != null ? DetailText(sel) : L.T("つまみを選ぶと、その帯域で何が変わるかをここに表示します",
+                                                             "Select a knob to see what it changes");
+        detailLabel.ForeColor = sel != null ? Theme.Label : Theme.Ring;
+    }
+
+    // 詳しい説明（どの楽器・どんな音が変わるか）。3 ノブのつまみは受け持つ範囲が広いので別の文にする
+    string DetailText(Band b)
+    {
+        if (threeMode)
+            switch (b.Name)
+            {
+                case "Bass":   return L.T("Bass：キックの重さやベースの太さ、映画の迫力まで、低音全体をまとめて動かします。上げると厚く、下げるとすっきり軽くなります。",
+                                          "Bass: Moves the whole low end, from kick drum weight and bass lines to movie rumble. Up for fuller sound, down for a lighter, cleaner one.");
+                case "Mid":    return L.T("Mid：ボーカル・ギター・ピアノなど、多くの楽器の芯。上げると声が近く、下げると奥に下がって広々とします。",
+                                          "Mid: The core of vocals, guitar, piano and most instruments. Up brings voices closer; down pushes them back for a roomier sound.");
+                case "Treble": return L.T("Treble：シンバルや弦の艶、声のサ行など、音の明るさ全体。上げると華やかに、下げると耳あたりがやわらかくなります。",
+                                          "Treble: The overall brightness: cymbals, the sheen of strings, \"s\" sounds in voices. Up for sparkle, down for a softer, easier sound.");
+            }
+        switch (b.Name)
+        {
+            case "Sub":      return L.T("Sub：バスドラムの沈み込み、映画の爆発音、EDM のうねり。耳より体で感じる帯域です。ヘッドホンによってはほとんど変わりません。",
+                                        "Sub: The drop of a kick drum, movie explosions, the throb of EDM. Felt more than heard; some headphones barely reproduce it.");
+            case "Bass":     return L.T("Bass：キックの重さやベースの太さ。上げると迫力が出ますが、上げすぎるとほかの音が埋もれます。",
+                                        "Bass: Kick drum weight and the thickness of bass lines. Up adds punch, but too much buries everything else.");
+            case "Low-Mid":  return L.T("Low-Mid：ベース・チェロ・男性ボーカルの胸の響き。少しなら温かく、出すぎるとこもって聞こえます。",
+                                        "Low-Mid: The body of bass, cello and male voices. A little adds warmth; too much sounds muddy.");
+            case "Mid":      return L.T("Mid：ボーカル・ギター・ピアノの芯。上げると声が近く、下げると奥に下がって広々とします。",
+                                        "Mid: The core of vocals, guitar and piano. Up brings voices closer; down pushes them back for a roomier sound.");
+            case "High-Mid": return L.T("High-Mid：声の聞き取りやすさ、ギターのピッキング、スネアの輪郭。上げるとくっきりしますが、出すぎると耳に刺さります。",
+                                        "High-Mid: Vocal clarity, guitar picking, the snap of a snare. Up sharpens detail, but too much sounds harsh.");
+            case "Treble":   return L.T("Treble：シンバルやハイハットのシャリッとした響き、弦の艶、サ行の音。上げると華やかに、下げると耳あたりがやわらかくなります。",
+                                        "Treble: The shimmer of cymbals and hi-hats, the sheen of strings, \"s\" sounds. Up for sparkle, down for a softer sound.");
+        }
+        return "";
+    }
+
+    // 選んでいるつまみの下に出す、今の値で何が起きるかの一言（例: 「少し厚みが出る」）
+    //   0.5 dB 未満のときは、そのつまみの役割を出す。2 dB 未満は「少し」、6 dB 以上は「かなり」を付ける
+    //   付けると幅に収まらないときは、程度の言葉を省く
+    static string EffectText(Band b, float v)
+    {
+        if (Math.Abs(v) < 0.5f)
+            switch (b.Name)
+            {
+                case "Sub":      return L.T("体に響く重低音", "Deep rumble");
+                case "Bass":     return L.T("低音の厚み・迫力", "Low-end weight");
+                case "Low-Mid":  return L.T("温かみ・こもり", "Warmth / mud");
+                case "Mid":      return L.T("声・楽器の中心", "Vocal body");
+                case "High-Mid": return L.T("輪郭・刺さり", "Detail / bite");
+                case "Treble":   return L.T("明るさ・キラキラ感", "Brightness / air");
+                default: return "";
+            }
+        bool up = v > 0;
+        string s;
+        switch (b.Name)
+        {
+            case "Sub":      s = up ? L.T("重低音が響く", "Deeper rumble")   : L.T("重低音を抑える", "Less rumble"); break;
+            case "Bass":     s = up ? L.T("厚みが出る", "Fuller lows")       : L.T("軽くなる", "Lighter lows"); break;
+            case "Low-Mid":  s = up ? L.T("温かみが増す", "Warmer")          : L.T("こもりが取れる", "Less muddy"); break;
+            case "Mid":      s = up ? L.T("声が前に出る", "Closer vocals")  : L.T("声が引っ込む", "Softer vocals"); break;
+            case "High-Mid": s = up ? L.T("輪郭がくっきり", "Sharper detail") : L.T("刺さりが和らぐ", "Less harsh"); break;
+            case "Treble":   s = up ? L.T("明るくなる", "Brighter")          : L.T("落ち着く", "Smoother"); break;
+            default: return "";
+        }
+        float a = Math.Abs(v);
+        string adv = a < 2f ? L.T("少し", "Slightly ") : a >= 6f ? L.T("かなり", "Much ") : "";
+        if (adv.Length == 0) return s;
+        string full = adv + (L.Ja ? s : char.ToLowerInvariant(s[0]) + s.Substring(1));
+        using (Font f = new Font("Segoe UI", 9f))
+            if (TextRenderer.MeasureText(full, f).Width > 103) return s;
+        return full;
     }
 
     void ScheduleSave() { if (loading) return; saveTimer.Stop(); saveTimer.Start(); }
