@@ -371,13 +371,16 @@ class Knob : Control
     // 上下キーで 0.1 dB ずつ動かす（クリックかホイールで選んだつまみが対象）
     protected override bool IsInputKey(Keys keyData)
     {
-        if (keyData == Keys.Up || keyData == Keys.Down) return true;
+        if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Left || keyData == Keys.Right) return true;
         return base.IsInputKey(keyData);
     }
+    // 左右キー: 画面上で左右（縦レイアウトでは上下）のつまみに移る。並び順は本体が決める（-1 で前、+1 で次）
+    public event Action<Knob, int> MoveRequested;
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Up) { Value = value + 0.1f; e.Handled = true; }
         else if (e.KeyCode == Keys.Down) { Value = value - 0.1f; e.Handled = true; }
+        else if ((e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) && MoveRequested != null) { MoveRequested(this, e.KeyCode == Keys.Left ? -1 : 1); e.Handled = true; }
         base.OnKeyDown(e);
     }
     // 選んでいるつまみは輪を少し明るくして、キーで動くのがどれか分かるようにする
@@ -1287,6 +1290,7 @@ class MainForm : Form
             // 効果の一言は、選んでいる（フォーカスのある）つまみにだけ出す
             b.Knob.GotFocus += delegate { UpdateEffect(b); };
             b.Knob.LostFocus += delegate { UpdateEffect(b); };
+            b.Knob.MoveRequested += MoveFocus;
         }
         // つまみ以外の何もない所をクリックしたら、つまみの選択を外す（一言も消える）
         MouseDown += delegate { ActiveControl = null; };
@@ -1907,6 +1911,16 @@ class MainForm : Form
         if (graph != null) graph.Invalidate();
         UpdateVolumeGuide();
         if (guide != null) guide.UpdateButtons();
+    }
+
+    // 左右キーで、画面に見えている並び（上の行から、左から右）の前後のつまみに移る。端では止まる
+    void MoveFocus(Knob from, int dir)
+    {
+        var order = new System.Collections.Generic.List<Knob>();
+        foreach (Band b in bands) if (IsActive(b)) order.Add(b.Knob);
+        order.Sort((a, c) => a.Top != c.Top ? a.Top.CompareTo(c.Top) : a.Left.CompareTo(c.Left));
+        int i = order.IndexOf(from) + dir;
+        if (i >= 0 && i < order.Count) order[i].Focus();
     }
 
     void UpdateEffect(Band b)
