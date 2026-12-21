@@ -1,7 +1,8 @@
 # 紹介用のデモ GIF（英語の画面）を作る
 #   site\images\en\demo.gif に保存します（README や海外向けの投稿で使う）
 # 見た目確認用のビルド（UI_TEST）をダーク表示・既定の青・英語で起動し、
-# チューニングガイドで目的を選ぶ → 目安を当てはめる → つまみを回す、の流れを撮影します。
+# チューニングガイドで目的を選ぶ → 目安を当てはめる → つまみを回す（つまみの説明が出る）
+# → サウンドエンハンサーを入れる → 下がった分の音量を上げる、の流れを撮影します。
 # 撮影中は Equalizer APO の knobeq.txt を書き換えるので、終わったら元に戻します。
 #   使い方: .\tools\make-demo-gif.ps1
 $ErrorActionPreference = 'Stop'
@@ -110,8 +111,10 @@ $wasRunning = [bool](Get-Process KnobEQ -ErrorAction SilentlyContinue)
 Get-Process KnobEQ -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500
 $backup = [IO.File]::ReadAllBytes($eqFile)
 try {
-  Set-Content $eqFile "# state: Treble=0.0 High-Mid=0.0 Mid=0.0 Low-Mid=0.0 Bass=0.0 Sub=0.0 3:Treble=0.0 3:Mid=0.0 3:Bass=0.0 mode=6 layout=h on" -Encoding utf8
+  Set-Content $eqFile "# state: Treble=0.0 High-Mid=0.0 Mid=0.0 Low-Mid=0.0 Bass=0.0 Sub=0.0 3:Treble=0.0 3:Mid=0.0 3:Bass=0.0 mode=6 layout=h enh=50 enhon=0 enhtype=Balanced on" -Encoding utf8
   $env:KNOBEQ_THEME = 'dark'; $env:KNOBEQ_ACCENT = 'default'; $env:KNOBEQ_WARN = 'none'; $env:KNOBEQ_LANG = 'en'
+  # Windows の音量は本物を動かさず、見た目確認用の値（42）を使う（「Raise」を押すため）
+  $env:KNOBEQ_VOL = '42'
   $p = Start-Process $exe -PassThru; Start-Sleep 2
   $script:main = Get-Window $p.Id 'Knob EQ'
   Click (Find-Child $script:main { param($t, $c) $t -eq 'Guide' })
@@ -129,14 +132,16 @@ try {
   Shot 160                                  # 1. ガイドを開いたところ（Remove muddiness）
   Select-Goal 1; Shot 130                   # 2. Add sparkle
   Select-Goal 3; Shot 170                   # 3. Feel the deep bass rumble
-  Click (Find-Child $script:guide { param($t, $c) $t -eq 'Apply suggestion' }); Shot 180   # 4. 目安を当てはめる
-  for ($i = 0; $i -lt 4; $i++) { Turn $treble 1; Shot 22 }   # 5. 高音を少し足す（+2 dB）
-  Shot 120
+  Click (Find-Child $script:guide { param($t, $c) $t -eq 'Apply suggestion' }); Shot 180   # 4. 目安を当てはめる（音量の案内も出る）
+  for ($i = 0; $i -lt 4; $i++) { Turn $treble 1; Shot 22 }   # 5. 高音を少し足す（+2 dB）。回したつまみの説明が出る
+  Shot 220
   for ($i = 0; $i -lt 3; $i++) { Turn $bass 1; Shot 22 }     # 6. Bass をもう少し（+1.5 dB）
-  Shot 260
+  Shot 220
+  Click (Find-Child $script:main { param($t, $c) $t -eq 'Sound Enhancer' }); Shot 200   # 7. サウンドエンハンサーを入れる
+  Click (Find-Child $script:main { param($t, $c) $t -eq 'Raise' }); Shot 300            # 8. 下がった分だけ音量を上げる（音量を合わせ終えた表示で終わる）
 }
 finally {
-  Remove-Item Env:KNOBEQ_THEME, Env:KNOBEQ_ACCENT, Env:KNOBEQ_WARN, Env:KNOBEQ_LANG -ErrorAction SilentlyContinue
+  Remove-Item Env:KNOBEQ_THEME, Env:KNOBEQ_ACCENT, Env:KNOBEQ_WARN, Env:KNOBEQ_LANG, Env:KNOBEQ_VOL -ErrorAction SilentlyContinue
   Get-Process KnobEQ -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500
   [IO.File]::WriteAllBytes($eqFile, $backup)
   Write-Host "knobeq.txt を撮影前の状態に戻しました"
