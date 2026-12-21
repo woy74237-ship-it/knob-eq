@@ -4,6 +4,9 @@
 # 撮影中は Equalizer APO の knobeq.txt を書き換えるので、終わったら元に戻します。
 #   使い方: .\tools\make-screenshots.ps1
 #   英語の画面で撮るとき: .\tools\make-screenshots.ps1 -Lang en（docs\images\en と site\images\en に保存）
+# 画面の表示スケール（150% など）のまま撮るので、文字がくっきりした大きめの画像になります。
+# 紹介ページでは、表示スケールで割った大きさ（100% 相当）で表示します。最後に表示される大きさを
+# site\index.html と site\en\index.html の <img> の width / height に書いてください。
 param([ValidateSet('ja', 'en')][string]$Lang = 'ja')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -17,7 +20,7 @@ New-Item -ItemType Directory -Force $docs, $site, $work | Out-Null
 # 見た目確認用のビルド
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $work 'KnobEQ.exe'
-& $csc /nologo /codepage:65001 /target:winexe /define:UI_TEST "/out:$exe" `
+& $csc /nologo /codepage:65001 /target:winexe /define:UI_TEST "/out:$exe" "/win32manifest:$root\src\app.manifest" `
     "/resource:$root\src\KnobEQ.ico,KnobEQ.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$root\src\KnobEQ.cs"
 if ($LASTEXITCODE -ne 0) { throw "ビルドに失敗しました" }
 
@@ -67,21 +70,20 @@ function Click-Knob($parent, $index) {
   [Shot]::SendMessage($knob, 0x202, [IntPtr]0, $pos) | Out-Null  # WM_LBUTTONUP
   Start-Sleep -Milliseconds 500
 }
-# 撮影用のビルドはマニフェスト（高 DPI 対応の宣言）を付けないので、表示スケールによらず 100% の大きさで描く
-# （紹介ページの画像の大きさをそろえるため）。PrintWindow は拡大前（100%）の大きさで描く。
-# ウィンドウの大きさは拡大後で測れるので、画面の拡大率で割った大きさに切り出す
+# 撮影用のビルドもマニフェスト（高 DPI 対応の宣言）を付けるので、画面の表示スケールのまま描かれる
 $screenScale = ([Drawing.Graphics]::FromHwnd([IntPtr]::Zero)).DpiX / 96.0
+if ($screenScale -lt 1.25) { Write-Warning "表示スケールが $([int]($screenScale * 100))% なので、くっきりした画像にはなりません。150% 以上の画面で撮ってください" }
 function Capture($h) {
   $r = New-Object Shot+R; [Shot]::GetWindowRect($h, [ref]$r) | Out-Null
   $full = New-Object Drawing.Bitmap ($r.Rr - $r.L), ($r.B - $r.T)
   $g = [Drawing.Graphics]::FromImage($full); $hdc = $g.GetHdc(); [Shot]::PrintWindow($h, $hdc, 2) | Out-Null; $g.ReleaseHdc($hdc); $g.Dispose()
-  $w = [int][Math]::Round($full.Width / $screenScale); $hgt = [int][Math]::Round($full.Height / $screenScale)
-  $full.Clone((New-Object Drawing.Rectangle 0, 0, $w, $hgt), $full.PixelFormat)
+  $full
 }
 function Save-Both($bmp, $name) {
   $bmp.Save((Join-Path $docs $name), [Drawing.Imaging.ImageFormat]::Png)
   $bmp.Save((Join-Path $site $name), [Drawing.Imaging.ImageFormat]::Png)
-  Write-Host "撮影: $name ($($bmp.Width)x$($bmp.Height))"
+  $w = [int][Math]::Round($bmp.Width / $screenScale); $h = [int][Math]::Round($bmp.Height / $screenScale)
+  Write-Host "撮影: $name ($($bmp.Width)x$($bmp.Height)、ページでは width=`"$w`" height=`"$h`")"
 }
 # 1 つの場面を撮る: 値を書き込んで起動し、$action で操作してから撮影する
 function Scene($state, $warn, [scriptblock]$action) {
@@ -111,7 +113,7 @@ try {
     Click-Button $main $(if ($Lang -eq 'en') { 'Guide' } else { 'ヒント' })
     $guide = Get-Window $p.Id $(if ($Lang -eq 'en') { 'Tuning Guide' } else { 'チューニングガイド' })
     $a = Capture $main; $b = Capture $guide
-    $gap = 24
+    $gap = [int](24 * $screenScale)
     $all = New-Object Drawing.Bitmap ($a.Width + $gap + $b.Width), ([Math]::Max($a.Height, $b.Height))
     $g = [Drawing.Graphics]::FromImage($all); $g.Clear([Drawing.Color]::Transparent)
     $g.DrawImage($a, 0, 0, $a.Width, $a.Height); $g.DrawImage($b, $a.Width + $gap, 0, $b.Width, $b.Height); $g.Dispose()

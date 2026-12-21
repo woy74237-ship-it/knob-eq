@@ -8,7 +8,7 @@ A simple knob-style front end for Equalizer APO, the free system-wide equalizer 
 
 **Download:** [latest release](https://github.com/woy74237-ship-it/knob-eq/releases/latest) · [website (English)](https://woy74237-ship-it.github.io/knob-eq/en/)
 
-![KnobEQ の画面](site/images/main.png)
+<img src="site/images/main.png" width="676" alt="KnobEQ の画面">
 
 画面は Windows の表示言語に合わせて、日本語または英語で表示されます。
 

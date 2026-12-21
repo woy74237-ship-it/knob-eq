@@ -1,7 +1,7 @@
 # 紹介ページと記事用の画像を作る
 #   site\images\icon-256.png / apple-touch-icon.png / favicon-32.png … アイコン（src\KnobEQ.ico から）
 #   site\images\ogp.png（1200x630）                                    … SNS で共有されたときのサムネイル
-#   promo\note-header.png（1280x670）                                  … note の見出し画像
+#   promo\note-header.png（1920x1005）                                … note の見出し画像
 # 先に tools\make-screenshots.ps1 で site\images\main.png を作っておいてください。
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -64,5 +64,5 @@ function Save-Banner($w, $h, $path, $lang = 'ja') {
     Write-Host "作成: $path ($w x $h)"
 }
 Save-Banner 1200 630 (Join-Path $site 'ogp.png')
-Save-Banner 1280 670 (Join-Path $promo 'note-header.png')
+Save-Banner 1920 1005 (Join-Path $promo 'note-header.png')
 Save-Banner 1200 630 (Join-Path $site 'en\ogp.png') 'en'
