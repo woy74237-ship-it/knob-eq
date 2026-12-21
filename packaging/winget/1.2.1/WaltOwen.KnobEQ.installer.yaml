@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+
+PackageIdentifier: WaltOwen.KnobEQ
+PackageVersion: 1.2.1
+MinimumOSVersion: 10.0.0.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: KnobEQ.exe
+  PortableCommandAlias: knobeq
+ReleaseDate: 2026-12-21
+Installers:
+- Architecture: neutral
+  InstallerUrl: https://github.com/woy74237-ship-it/knob-eq/releases/download/v1.2.1/KnobEQ-v1.2.1.zip
+  InstallerSha256: 90ACCFFDD30FB822CDB70317A5909224773DE6380EB2E00AE3228EC2E7F3F361
+ManifestType: installer
+ManifestVersion: 1.12.0
