@@ -39,6 +39,25 @@ static class L
     public static string T(string ja, string en) { return Ja ? ja : en; }
 }
 
+// 表示スケール（125%・150% など）に合わせて、大きさ・位置・線の太さを拡大する
+//   レイアウトの数値はすべて 100%（96 DPI）のときの大きさで書き、S() を通して使う
+//   文字はポイントで指定しているので、Windows が表示スケールに合わせて大きくする（S() は不要）
+static class Dpi
+{
+    public static float F = 1f; // 拡大率（150% なら 1.5）
+
+    public static void Init()
+    {
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) F = g.DpiX / 96f;
+    }
+
+    public static int S(int v) { return (int)Math.Round(v * F); }
+    public static float S(float v) { return v * F; }
+    public static Point S(int x, int y) { return new Point(S(x), S(y)); }
+    public static Size Sz(int w, int h) { return new Size(S(w), S(h)); }
+    public static Padding Pad(int l, int t, int r, int b) { return new Padding(S(l), S(t), S(r), S(b)); }
+}
+
 // メニュー（♥ボタンの応援先の選択）を、今のテーマの色で描く
 class ThemeMenuColors : ProfessionalColorTable
 {
@@ -403,9 +422,9 @@ class Knob : Control
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        float size = Math.Min(Width, Height) - 6;
+        float size = Math.Min(Width, Height) - Dpi.S(6f);
         float cx = Width / 2f, cy = Height / 2f, r = size / 2f;
-        using (Pen p = new Pen(Focused ? Theme.Value : Theme.Ring, 3f))
+        using (Pen p = new Pen(Focused ? Theme.Value : Theme.Ring, Dpi.S(3f)))
             g.DrawEllipse(p, cx - r, cy - r, size, size);
 
         // チューニングガイドの目安: 輪の上に、目安の範囲をアクセントカラーの太い弧で描く
@@ -414,7 +433,7 @@ class Knob : Control
             float a0 = AngleOf(HintLo) - 90, a1 = AngleOf(HintHi) - 90; // DrawArc は 3 時の方向が 0 度
             float sweep = Math.Max(a1 - a0, 10f);
             if (a1 - a0 < 10f) a0 -= (10f - (a1 - a0)) / 2; // 範囲が 1 点のときも見えるよう 10 度は取る
-            using (Pen hp = new Pen(Theme.Accent, 7f))
+            using (Pen hp = new Pen(Theme.Accent, Dpi.S(7f)))
             {
                 hp.StartCap = hp.EndCap = LineCap.Round;
                 g.DrawArc(hp, cx - r, cy - r, size, size, a0, sweep);
@@ -423,7 +442,7 @@ class Knob : Control
 
         double t = (value - Min) / (Max - Min);
         double rad = (-135 + 270 * t) * Math.PI / 180.0;
-        float rr = r * 0.70f, dot = Math.Max(8f, size * 0.13f);
+        float rr = r * 0.70f, dot = Math.Max(Dpi.S(8f), size * 0.13f);
         float x = cx + (float)Math.Sin(rad) * rr, y = cy - (float)Math.Cos(rad) * rr;
         using (Brush b = new SolidBrush(Theme.Accent))
             g.FillEllipse(b, x - dot / 2, y - dot / 2, dot, dot);
@@ -436,7 +455,7 @@ class LevelSlider : Control
     int value = 50;
     bool dragging;
     public event EventHandler ValueChanged;
-    const int Pad = 9; // 両端のつまみが欠けないための余白
+    static int Pad { get { return Dpi.S(9); } } // 両端のつまみが欠けないための余白
 
     public LevelSlider()
     {
@@ -482,13 +501,14 @@ class LevelSlider : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float cy = Height / 2f, x0 = Pad, x1 = Width - Pad, xv = x0 + (x1 - x0) * value / 100f;
         Color on = Enabled && !dimmed ? Theme.Accent : Theme.Ring;
-        using (Pen p = new Pen(Theme.Grid, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, x1, cy);
+        float line = Dpi.S(4f), outer = Dpi.S(8f), inner = Dpi.S(5f);
+        using (Pen p = new Pen(Theme.Grid, line) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, x1, cy);
         if (value > 0)
-            using (Pen p = new Pen(on, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, xv, cy);
+            using (Pen p = new Pen(on, line) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x0, cy, xv, cy);
         // つまみ（Windows 11 のスライダーと同じ、縁取りした丸）
-        using (Brush b = new SolidBrush(Theme.Panel)) g.FillEllipse(b, xv - 8, cy - 8, 16, 16);
-        using (Pen p = new Pen(Theme.Grid, 1f)) g.DrawEllipse(p, xv - 8, cy - 8, 16, 16);
-        using (Brush b = new SolidBrush(on)) g.FillEllipse(b, xv - 5, cy - 5, 10, 10);
+        using (Brush b = new SolidBrush(Theme.Panel)) g.FillEllipse(b, xv - outer, cy - outer, outer * 2, outer * 2);
+        using (Pen p = new Pen(Theme.Grid, Dpi.S(1f))) g.DrawEllipse(p, xv - outer, cy - outer, outer * 2, outer * 2);
+        using (Brush b = new SolidBrush(on)) g.FillEllipse(b, xv - inner, cy - inner, inner * 2, inner * 2);
     }
 }
 
@@ -789,7 +809,7 @@ class ResponseGraph : Control
         Graphics g = e.Graphics;
         g.Clear(Theme.Panel);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        const int padL = 24, padR = 6, padT = 6, padB = 16;
+        int padL = Dpi.S(24), padR = Dpi.S(6), padT = Dpi.S(6), padB = Dpi.S(16);
         RectangleF area = new RectangleF(padL, padT, Width - padL - padR, Height - padT - padB);
 
         // 周波数ごとのゲインを計算し、縦軸の範囲を決める（±12 dB を基本に、超えたら 6 dB 刻みで広げる）
@@ -826,7 +846,7 @@ class ResponseGraph : Control
                 float y = Y(d);
                 using (Pen p = new Pen(d == 0 ? Theme.Ring : Theme.Grid, 1f)) g.DrawLine(p, area.Left, y, area.Right, y);
                 string label = d > 0 ? "+" + d : d.ToString();
-                g.DrawString(label, font, tb, padL - 2, y, right);
+                g.DrawString(label, font, tb, padL - Dpi.S(2), y, right);
             }
         }
 
@@ -841,14 +861,14 @@ class ResponseGraph : Control
             fill.CloseFigure();
             using (Brush fb = new SolidBrush(Color.FromArgb(On ? 50 : 20, Theme.Accent))) g.FillPath(fb, fill);
         }
-        using (Pen cp = new Pen(On ? Theme.Accent : Theme.Ring, 2f)) g.DrawLines(cp, pts);
+        using (Pen cp = new Pen(On ? Theme.Accent : Theme.Ring, Dpi.S(2f))) g.DrawLines(cp, pts);
 
         // ガイドの目安どおりに回したときのカーブを点線で重ねる
         if (hint != null)
         {
             PointF[] hp = new PointF[n];
             for (int i = 0; i < n; i++) hp[i] = new PointF(area.Left + i, Y(hint[i]));
-            using (Pen p = new Pen(Theme.Value, 1.5f))
+            using (Pen p = new Pen(Theme.Value, Dpi.S(1.5f)))
             {
                 p.DashPattern = new float[] { 4, 3 };
                 g.DrawLines(p, hp);
@@ -863,7 +883,7 @@ class ResponseGraph : Control
             {
                 string text = "Preamp " + Preamp().ToString("0.0", CultureInfo.InvariantCulture) + " dB";
                 SizeF sz = g.MeasureString(text, f);
-                RectangleF box = new RectangleF(area.Right - sz.Width - 2, area.Top + 1, sz.Width + 2, sz.Height);
+                RectangleF box = new RectangleF(area.Right - sz.Width - Dpi.S(2), area.Top + Dpi.S(1), sz.Width + 2, sz.Height);
                 g.FillRectangle(bg, box);
                 g.DrawString(text, f, tb, box.Left + 1, box.Top);
             }
@@ -875,7 +895,7 @@ class ResponseGraph : Control
             using (Brush bg = new SolidBrush(Color.FromArgb(200, Theme.Panel)))
             {
                 SizeF sz = g.MeasureString(Badge, f);
-                RectangleF box = new RectangleF(area.Left + 3, area.Top + 1, sz.Width + 2, sz.Height);
+                RectangleF box = new RectangleF(area.Left + Dpi.S(3), area.Top + Dpi.S(1), sz.Width + 2, sz.Height);
                 g.FillRectangle(bg, box);
                 g.DrawString(Badge, f, tb, box.Left + 1, box.Top);
             }
@@ -883,14 +903,19 @@ class ResponseGraph : Control
         if (!On)
             using (Font f = new Font("Segoe UI", 9f, FontStyle.Bold))
             using (Brush b = new SolidBrush(Theme.Label))
-                g.DrawString("EQ OFF", f, b, area.Left + area.Width / 2, area.Top + 4, new StringFormat { Alignment = StringAlignment.Center });
+                g.DrawString("EQ OFF", f, b, area.Left + area.Width / 2, area.Top + Dpi.S(4), new StringFormat { Alignment = StringAlignment.Center });
     }
 }
 
 // チューニングガイド: 目的を選ぶと、動かすつまみと目安を本体の画面に示す（本体の横に開く）
 class GuideForm : Form
 {
-    const int ListW = 190, RightX = 12 + ListW + 12, RightW = 320;
+    // 大きさは表示スケールに合わせて拡大する（数値は 100% のとき）
+    static int S(int v) { return Dpi.S(v); }
+    static int ListW { get { return S(190); } }
+    static int RightX { get { return S(12) + ListW + S(12); } }
+    static int RightW { get { return S(320); } }
+    static int ItemH { get { return S(30); } }
     readonly MainForm main;
     ListBox list;
     Label title, why, section, adjust, caption, tip;
@@ -908,22 +933,22 @@ class GuideForm : Form
         StartPosition = FormStartPosition.Manual;
         Font = new Font("Segoe UI", 9f);
 
-        Label head = NewLabel(12, 12, ListW, 10f, FontStyle.Bold);
+        Label head = NewLabel(S(12), S(12), ListW, 10f, FontStyle.Bold);
         head.Text = L.T("どうしたい？", "What do you want?");
         head.Name = "head";
 
         list = new ListBox();
-        list.Bounds = new Rectangle(12, 40, ListW, Recipes.All.Length * 30 + 4); // 全部の目的がスクロールなしで見える高さ
+        list.Bounds = new Rectangle(S(12), S(40), ListW, Recipes.All.Length * ItemH + S(4)); // 全部の目的がスクロールなしで見える高さ
         list.BorderStyle = BorderStyle.None;
         list.DrawMode = DrawMode.OwnerDrawFixed;
-        list.ItemHeight = 30;
+        list.ItemHeight = ItemH;
         list.IntegralHeight = false;
         foreach (Recipe r in Recipes.All) list.Items.Add(r);
         list.DrawItem += DrawListItem;
         list.SelectedIndexChanged += delegate { ShowRecipe(); };
         Controls.Add(list);
 
-        title = NewLabel(RightX, 12, RightW, 12f, FontStyle.Bold);
+        title = NewLabel(RightX, S(12), RightW, 12f, FontStyle.Bold);
         why = NewLabel(RightX, 0, RightW, 9f, FontStyle.Regular);
         section = NewLabel(RightX, 0, RightW, 8.5f, FontStyle.Regular);
         adjust = NewLabel(RightX, 0, RightW, 10f, FontStyle.Bold);
@@ -932,7 +957,7 @@ class GuideForm : Form
         mini.Bands = main.Bands;
         mini.IsActive = main.IsActive;
         mini.HintValue = main.HintValue;
-        mini.Size = new Size(RightW, 110);
+        mini.Size = new Size(RightW, S(110));
         Controls.Add(mini);
         caption = NewLabel(RightX, 0, RightW, 8f, FontStyle.Regular);
         caption.Text = L.T("実線: 今のカーブ　点線: 目安どおりに回したときのカーブ", "Solid: current curve   Dashed: with the suggested settings");
@@ -971,7 +996,7 @@ class GuideForm : Form
         Button b = new Button();
         b.Text = text;
         b.FlatStyle = FlatStyle.Flat;
-        b.Size = new Size(w, 30);
+        b.Size = new Size(S(w), S(30));
         Controls.Add(b);
         return b;
     }
@@ -980,7 +1005,7 @@ class GuideForm : Form
     int Place(Label l, int y, int gapAfter)
     {
         l.Top = y;
-        l.Height = TextRenderer.MeasureText(l.Text, l.Font, new Size(l.Width, 0), TextFormatFlags.WordBreak).Height + 2;
+        l.Height = TextRenderer.MeasureText(l.Text, l.Font, new Size(l.Width, 0), TextFormatFlags.WordBreak).Height + S(2);
         return l.Bottom + gapAfter;
     }
 
@@ -1012,17 +1037,17 @@ class GuideForm : Form
         tip.Text = L.T("コツ: ", "Tip: ") + r.TipFor(three);
 
         SuspendLayout();
-        int y = Place(title, 12, 6);
-        y = Place(why, y, 10);
-        y = Place(section, y, 2);
-        y = Place(adjust, y, 10);
+        int y = Place(title, S(12), S(6));
+        y = Place(why, y, S(10));
+        y = Place(section, y, S(2));
+        y = Place(adjust, y, S(10));
         mini.Location = new Point(RightX, y);
-        y = Place(caption, mini.Bottom + 3, 10);
-        y = Place(tip, y, 14);
+        y = Place(caption, mini.Bottom + S(3), S(10));
+        y = Place(tip, y, S(14));
         apply.Location = new Point(RightX, y);
-        undo.Location = new Point(apply.Right + 6, y);
-        ab.Location = new Point(undo.Right + 6, y);
-        ClientSize = new Size(RightX + RightW + 12, Math.Max(ab.Bottom, list.Bottom) + 14);
+        undo.Location = new Point(apply.Right + S(6), y);
+        ab.Location = new Point(undo.Right + S(6), y);
+        ClientSize = new Size(RightX + RightW + S(12), Math.Max(ab.Bottom, list.Bottom) + S(14));
         ResumeLayout();
 
         main.ShowHint(r);
@@ -1037,8 +1062,8 @@ class GuideForm : Form
     public void FollowMain()
     {
         Rectangle area = Screen.FromControl(main).WorkingArea;
-        int x = main.Right + 6;
-        if (x + Width > area.Right) x = Math.Max(area.Left, main.Left - 6 - Width);
+        int x = main.Right + S(6);
+        if (x + Width > area.Right) x = Math.Max(area.Left, main.Left - S(6) - Width);
         int y = Math.Max(area.Top, Math.Min(main.Top, area.Bottom - Height));
         Location = new Point(x, y);
     }
@@ -1048,9 +1073,9 @@ class GuideForm : Form
         if (e.Index < 0) return;
         bool sel = (e.State & DrawItemState.Selected) != 0;
         using (Brush bg = new SolidBrush(sel ? Theme.Panel : Theme.Bg)) e.Graphics.FillRectangle(bg, e.Bounds);
-        if (sel) using (Brush bar = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(bar, e.Bounds.Left, e.Bounds.Top + 4, 3, e.Bounds.Height - 8);
+        if (sel) using (Brush bar = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(bar, e.Bounds.Left, e.Bounds.Top + S(4), S(3), e.Bounds.Height - S(8));
         TextRenderer.DrawText(e.Graphics, ((Recipe)list.Items[e.Index]).Title, list.Font,
-            new Rectangle(e.Bounds.Left + 10, e.Bounds.Top, e.Bounds.Width - 10, e.Bounds.Height),
+            new Rectangle(e.Bounds.Left + S(10), e.Bounds.Top, e.Bounds.Width - S(10), e.Bounds.Height),
             sel ? Theme.Value : Theme.Label, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
@@ -1106,9 +1131,15 @@ class MainForm : Form
         new Band("Sub",      "PK", 40,   1.0f, false),
     };
 
-    const int ContentTop = 45, GraphHeight = 130;
-    const int Step = 105, KnobSize = 80;
-    const int Edge = 12, CellWidth = 216, Columns = 3; // 1 つのつまみ（つまみ + 名前と値）の幅。横レイアウトは 3 列
+    // 大きさは表示スケールに合わせて拡大する（数値は 100% のとき）
+    static int ContentTop { get { return Dpi.S(45); } }
+    static int GraphHeight { get { return Dpi.S(130); } }
+    static int Step { get { return Dpi.S(105); } }
+    static int KnobSize { get { return Dpi.S(80); } }
+    static int Edge { get { return Dpi.S(12); } }
+    static int CellWidth { get { return Dpi.S(216); } } // 1 つのつまみ（つまみ + 名前と値）の幅
+    const int Columns = 3; // 横レイアウトは 3 列
+    static int S(int v) { return Dpi.S(v); }
 
     bool horizontal; // true: 横レイアウト（グラフの下につまみを 3 つずつ並べる）、false: 縦に 1 列
     Button layoutBtn, supportBtn;
@@ -1155,7 +1186,7 @@ class MainForm : Form
             ToolStripMenuItem item = new ToolStripMenuItem(Enhancer.StyleNames[i] + "\n" + notes[i]);
             item.ForeColor = i == Enhancer.Style ? Theme.Accent : Theme.Value;
             if (i == Enhancer.Style) item.Font = new Font(menu.Font, FontStyle.Bold);
-            item.Padding = new Padding(4, 4, 4, 4);
+            item.Padding = Dpi.Pad(4, 4, 4, 4);
             item.Click += delegate { SetEnhancerStyle(index); };
             menu.Items.Add(item);
         }
@@ -1182,7 +1213,7 @@ class MainForm : Form
     {
         ToolStripMenuItem item = new ToolStripMenuItem(title + "\n" + note);
         item.ForeColor = Theme.Value;
-        item.Padding = new Padding(4, 6, 4, 6);
+        item.Padding = Dpi.Pad(4, 6, 4, 6);
         item.Click += delegate { OpenUrl(url); };
         menu.Items.Add(item);
     }
@@ -1256,7 +1287,7 @@ class MainForm : Form
         warnLabel = new Label();
         warnLabel.Visible = false;
         warnLabel.Font = new Font("Segoe UI", 8.5f);
-        warnLabel.Padding = new Padding(6, 4, 6, 4);
+        warnLabel.Padding = Dpi.Pad(6, 4, 6, 4);
         warnLabel.Cursor = Cursors.Hand;
         warnLabel.Click += delegate { OpenFixSettings(); };
         Controls.Add(warnLabel);
@@ -1699,23 +1730,23 @@ class MainForm : Form
         volAdjustBtn.Visible = volAdjustShown;
         volRestoreBtn.Visible = volRestoreShown;
         foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn })
-            b.Size = new Size(Math.Max(64, TextRenderer.MeasureText(b.Text, b.Font).Width + 18), 26);
+            b.Size = new Size(Math.Max(S(64), TextRenderer.MeasureText(b.Text, b.Font).Width + S(18)), S(26));
         int labelH = volRowHeight;
         if (horizontal)
         {
-            int x = right, y = volRowTop + (volRowHeight - 26) / 2;
+            int x = right, y = volRowTop + (volRowHeight - S(26)) / 2;
             foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn }) // 右端は常に「音量を上げる」（押したあとも同じ場所に残る）
-                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { x -= b.Width; b.Location = new Point(x, y); x -= 6; }
+                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { x -= b.Width; b.Location = new Point(x, y); x -= S(6); }
             right = x;
         }
         else
         {
-            labelH = volRowHeight - 30;
-            int x = 18, y = volRowTop + labelH + 2;
+            labelH = volRowHeight - S(30);
+            int x = S(18), y = volRowTop + labelH + S(2);
             foreach (Button b in new Button[] { volAdjustBtn, volRestoreBtn })
-                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { b.Location = new Point(x, y); x += b.Width + 6; }
+                if (b == volAdjustBtn ? volAdjustShown : volRestoreShown) { b.Location = new Point(x, y); x += b.Width + S(6); }
         }
-        volLabel.Bounds = new Rectangle(18, volRowTop, right - 18, labelH);
+        volLabel.Bounds = new Rectangle(S(18), volRowTop, right - S(18), labelH);
     }
 
     // サウンドエンハンサーの表示（強さの数字、スライダーの色、グラフ）を今の状態に合わせる
@@ -1769,22 +1800,22 @@ class MainForm : Form
 
         // 見出しの右側のボタン（右端にそろえる）
         // 右から 6・3（2 つで 1 組）、レイアウト、応援の順。縦レイアウトでも見出しと重ならない幅にしている
-        mode6Btn.Location = new Point(width - Edge - 24, 12);
-        mode3Btn.Location = new Point(mode6Btn.Left - 26, 12);
-        layoutBtn.Location = new Point(mode3Btn.Left - 30, 12);
-        supportBtn.Location = new Point(layoutBtn.Left - 28, 12);
+        mode6Btn.Location = new Point(width - Edge - S(24), S(12));
+        mode3Btn.Location = new Point(mode6Btn.Left - S(26), S(12));
+        layoutBtn.Location = new Point(mode3Btn.Left - S(30), S(12));
+        supportBtn.Location = new Point(layoutBtn.Left - S(28), S(12));
         layoutBtn.Text = horizontal ? "↕" : "↔";
         tip.SetToolTip(layoutBtn, horizontal ? L.T("縦レイアウトにする", "Switch to vertical layout") : L.T("横レイアウトにする", "Switch to horizontal layout"));
 
         int top = ContentTop;
         if (warnShown)
         {
-            Size need = TextRenderer.MeasureText(warnLabel.Text, warnLabel.Font, new Size(contentW - 12, 0), TextFormatFlags.WordBreak);
-            warnLabel.Bounds = new Rectangle(Edge, top, contentW, need.Height + 8 + 4);
-            top = warnLabel.Bottom + 8;
+            Size need = TextRenderer.MeasureText(warnLabel.Text, warnLabel.Font, new Size(contentW - S(12), 0), TextFormatFlags.WordBreak);
+            warnLabel.Bounds = new Rectangle(Edge, top, contentW, need.Height + S(8 + 4));
+            top = warnLabel.Bottom + S(8);
         }
         graph.Bounds = new Rectangle(Edge, top, contentW, GraphHeight);
-        int knobTop = graph.Bottom + 15;
+        int knobTop = graph.Bottom + S(15);
 
         int index = 0;
         for (int i = 0; i < bands.Length; i++)
@@ -1796,55 +1827,55 @@ class MainForm : Form
             b.Knob.Visible = b.NameLabel.Visible = b.ValueLabel.Visible = b.EffectLabel.Visible = show;
             if (!show) continue;
             int x = Edge + (index % cols) * CellWidth, y = knobTop + (index / cols) * Step;
-            b.Knob.Location = new Point(x + 13, y);            // つまみは左
-            b.NameLabel.Location = new Point(x + 108, y + 2);  // 名前と値は右
-            b.ValueLabel.Location = new Point(x + 108, y + 28);
-            b.EffectLabel.Location = new Point(x + 108, y + 64); // 効果の一言は値の下
+            b.Knob.Location = new Point(x + S(13), y);            // つまみは左
+            b.NameLabel.Location = new Point(x + S(108), y + S(2));  // 名前と値は右
+            b.ValueLabel.Location = new Point(x + S(108), y + S(28));
+            b.EffectLabel.Location = new Point(x + S(108), y + S(64)); // 効果の一言は値の下
             index++;
         }
         int rows = (index + cols - 1) / cols;
         int bottom = knobTop + rows * Step;
 
         // 詳しい説明の行。どのつまみの説明が入っても収まる高さを先に取っておく（選ぶたびにウィンドウの大きさが変わらないように）
-        int detailW = width - 40;
+        int detailW = width - S(40);
         int detailH = 0;
         foreach (Band b in bands)
             if (IsActive(b))
                 detailH = Math.Max(detailH, TextRenderer.MeasureText(DetailText(b), detailLabel.Font, new Size(detailW, 0), TextFormatFlags.WordBreak).Height);
-        detailLabel.Bounds = new Rectangle(20, bottom - 8, detailW, detailH + 2);
-        bottom = detailLabel.Bottom + 10;
+        detailLabel.Bounds = new Rectangle(S(20), bottom - S(8), detailW, detailH + S(2));
+        bottom = detailLabel.Bottom + S(10);
         UpdateDetail();
 
         // サウンドエンハンサーの行。横レイアウトは 1 行、縦レイアウトは名前の下にスライダーを置く
         // 種類の切り替えは名前のすぐ右に置く
         int enhW = enhBox.PreferredSize.Width;
-        enhBox.Location = new Point(20, bottom + 4);
-        enhStyleBtn.Width = Math.Max(76, TextRenderer.MeasureText(enhStyleBtn.Text, enhStyleBtn.Font).Width + 16);
-        enhStyleBtn.Location = new Point(20 + enhW + 6, enhBox.Top + (enhBox.PreferredSize.Height - enhStyleBtn.Height) / 2);
+        enhBox.Location = new Point(S(20), bottom + S(4));
+        enhStyleBtn.Width = Math.Max(S(76), TextRenderer.MeasureText(enhStyleBtn.Text, enhStyleBtn.Font).Width + S(16));
+        enhStyleBtn.Location = new Point(S(20) + enhW + S(6), enhBox.Top + (enhBox.PreferredSize.Height - enhStyleBtn.Height) / 2);
         if (horizontal)
         {
-            int sx = enhStyleBtn.Right + 12;
-            enhSlider.Bounds = new Rectangle(sx, bottom + 4, width - Edge - 46 - sx, 22);
-            bottom += 30;
+            int sx = enhStyleBtn.Right + S(12);
+            enhSlider.Bounds = new Rectangle(sx, bottom + S(4), width - Edge - S(46) - sx, S(22));
+            bottom += S(30);
         }
         else
         {
-            enhSlider.Bounds = new Rectangle(16, bottom + 28, width - Edge - 46 - 16, 22);
-            bottom += 54;
+            enhSlider.Bounds = new Rectangle(S(16), bottom + S(28), width - Edge - S(46 + 16), S(22));
+            bottom += S(54);
         }
-        enhValue.Location = new Point(width - Edge - 40, enhSlider.Top + (enhSlider.Height - enhValue.Height) / 2);
+        enhValue.Location = new Point(width - Edge - S(40), enhSlider.Top + (enhSlider.Height - enhValue.Height) / 2);
 
         // 音量のガイドの行（中身は UpdateVolumeGuide で決める。行の高さは常に取っておき、ウィンドウの大きさが変わらないようにする）
-        volRowTop = bottom + 2;
+        volRowTop = bottom + S(2);
         volRowWidth = width;
-        volRowHeight = horizontal ? 38 : 100;
-        bottom += volRowHeight + 2;
+        volRowHeight = S(horizontal ? 38 : 100);
+        bottom += volRowHeight + S(2);
         LayoutVolumeRow();
 
-        onBox.Location = new Point(20, bottom + 12);
-        reset.Location = new Point(width - 95, bottom + 7);
-        hintBtn.Location = new Point(reset.Left - hintBtn.Width - 6, bottom + 7);
-        ClientSize = new Size(width, bottom + 50);
+        onBox.Location = new Point(S(20), bottom + S(12));
+        reset.Location = new Point(width - S(95), bottom + S(7));
+        hintBtn.Location = new Point(reset.Left - hintBtn.Width - S(6), bottom + S(7));
+        ClientSize = new Size(width, bottom + S(50));
         KeepOnScreen();
 
         // 選択中のモードのボタンを塗りつぶして示す
@@ -1877,18 +1908,19 @@ class MainForm : Form
         Button btn = new Button();
         btn.Text = text;
         btn.FlatStyle = FlatStyle.Flat;
-        btn.Location = new Point(x, y);
-        btn.Size = new Size(w, h);
+        btn.Location = Dpi.S(x, y);
+        btn.Size = Dpi.Sz(w, h);
         Controls.Add(btn);
         return btn;
     }
 
+    // 位置と幅は 100% のときの大きさで渡す（ここで表示スケールに合わせる）
     Label AddLabel(string text, int x, int y, int w, float size, FontStyle style, ContentAlignment align)
     {
         Label l = new Label();
         l.Text = text;
-        l.Location = new Point(x, y);
-        l.Size = new Size(w, (int)(size * 1.9f));
+        l.Location = Dpi.S(x, y);
+        l.Size = new Size(S(w), (int)Dpi.S(size * 1.9f));
         l.Font = new Font(size >= 20 ? "Segoe UI Light" : "Segoe UI", size, style);
         l.BackColor = Color.Transparent;
         l.TextAlign = align;
@@ -2004,7 +2036,7 @@ class MainForm : Form
         if (adv.Length == 0) return s;
         string full = adv + (L.Ja ? s : char.ToLowerInvariant(s[0]) + s.Substring(1));
         using (Font f = new Font("Segoe UI", 9f))
-            if (TextRenderer.MeasureText(full, f).Width > 103) return s;
+            if (TextRenderer.MeasureText(full, f).Width > Dpi.S(103)) return s;
         return full;
     }
 
@@ -2193,6 +2225,7 @@ class MainForm : Form
     {
         Application.EnableVisualStyles();
         L.Init();
+        Dpi.Init();
         Application.Run(new MainForm());
     }
 }

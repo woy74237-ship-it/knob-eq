@@ -67,7 +67,8 @@ function Click-Knob($parent, $index) {
   [Shot]::SendMessage($knob, 0x202, [IntPtr]0, $pos) | Out-Null  # WM_LBUTTONUP
   Start-Sleep -Milliseconds 500
 }
-# KnobEQ は高 DPI 非対応なので、PrintWindow は拡大前（100%）の大きさで描く。
+# 撮影用のビルドはマニフェスト（高 DPI 対応の宣言）を付けないので、表示スケールによらず 100% の大きさで描く
+# （紹介ページの画像の大きさをそろえるため）。PrintWindow は拡大前（100%）の大きさで描く。
 # ウィンドウの大きさは拡大後で測れるので、画面の拡大率で割った大きさに切り出す
 $screenScale = ([Drawing.Graphics]::FromHwnd([IntPtr]::Zero)).DpiX / 96.0
 function Capture($h) {

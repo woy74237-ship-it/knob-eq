@@ -9,6 +9,12 @@
       </requestedPrivileges>
     </security>
   </trustInfo>
+  <!-- 表示スケール（125%・150% など）に自分で合わせて描く。宣言しないと Windows が 100% の絵を引き伸ばし、文字や輪郭がぼやける -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+    </windowsSettings>
+  </application>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
       <!-- Windows 10 / 11 -->
