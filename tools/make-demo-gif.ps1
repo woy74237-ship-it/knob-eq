@@ -5,6 +5,8 @@
 # → サウンドエンハンサーを入れる → 下がった分の音量を上げる、の流れを撮影します。
 # 撮影中は Equalizer APO の knobeq.txt を書き換えるので、終わったら元に戻します。
 #   使い方: .\tools\make-demo-gif.ps1
+# 画面の表示スケール（150% など）のまま撮るので、文字がくっきりした大きめの GIF になります。
+# 最後に表示される大きさを、site\en\index.html の <img> の width / height に書いてください。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $eqFile = 'C:\Program Files\EqualizerAPO\config\knobeq.txt'
@@ -17,7 +19,7 @@ New-Item -ItemType Directory -Force $frames | Out-Null
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $work 'KnobEQ.exe'
-& $csc /nologo /codepage:65001 /target:winexe /define:UI_TEST "/out:$exe" `
+& $csc /nologo /codepage:65001 /target:winexe /define:UI_TEST "/out:$exe" "/win32manifest:$root\src\app.manifest" `
     "/resource:$root\src\KnobEQ.ico,KnobEQ.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$root\src\KnobEQ.cs"
 if ($LASTEXITCODE -ne 0) { throw "ビルドに失敗しました" }
 
@@ -46,6 +48,7 @@ public class Demo {
 '@
 [Demo]::SetProcessDPIAware() | Out-Null
 $screenScale = ([Drawing.Graphics]::FromHwnd([IntPtr]::Zero)).DpiX / 96.0
+if ($screenScale -lt 1.25) { Write-Warning "表示スケールが $([int]($screenScale * 100))% なので、くっきりした GIF にはなりません。150% 以上の画面で撮ってください" }
 
 function Get-Window($procId, $title) {
   $script:hit = [IntPtr]::Zero
@@ -67,18 +70,17 @@ function Capture($h) {
   $r = New-Object Demo+R; [Demo]::GetWindowRect($h, [ref]$r) | Out-Null
   $full = New-Object Drawing.Bitmap ($r.Rr - $r.L), ($r.B - $r.T)
   $g = [Drawing.Graphics]::FromImage($full); $hdc = $g.GetHdc(); [Demo]::PrintWindow($h, $hdc, 2) | Out-Null; $g.ReleaseHdc($hdc); $g.Dispose()
-  $w = [int][Math]::Round($full.Width / $screenScale); $hh = [int][Math]::Round($full.Height / $screenScale)
-  $full.Clone((New-Object Drawing.Rectangle 0, 0, $w, $hh), $full.PixelFormat)
+  $full
 }
 
 $script:frameNo = 0; $script:delays = New-Object System.Collections.ArrayList
 # 本体とガイドを横に並べた 1 コマを保存する（delay は 1/100 秒）
 function Shot($delay) {
-  $a = Capture $script:main; $b = Capture $script:guide; $gap = 24
+  $a = Capture $script:main; $b = Capture $script:guide; $gap = [int](24 * $screenScale); $m = [int](16 * $screenScale)
   $bg = [Drawing.Color]::FromArgb(0x16, 0x1C, 0x22)
-  $all = New-Object Drawing.Bitmap ($a.Width + $gap + $b.Width + 32), ([Math]::Max($a.Height, $b.Height) + 32)
+  $all = New-Object Drawing.Bitmap ($a.Width + $gap + $b.Width + 2 * $m), ([Math]::Max($a.Height, $b.Height) + 2 * $m)
   $g = [Drawing.Graphics]::FromImage($all); $g.Clear($bg)
-  $g.DrawImage($a, 16, 16, $a.Width, $a.Height); $g.DrawImage($b, 16 + $a.Width + $gap, 16, $b.Width, $b.Height); $g.Dispose()
+  $g.DrawImage($a, $m, $m, $a.Width, $a.Height); $g.DrawImage($b, $m + $a.Width + $gap, $m, $b.Width, $b.Height); $g.Dispose()
   $all.Save((Join-Path $frames ('{0:D3}.png' -f $script:frameNo)), [Drawing.Imaging.ImageFormat]::Png)
   $all.Dispose(); $a.Dispose(); $b.Dispose()
   [void]$script:delays.Add($delay); $script:frameNo++
@@ -92,9 +94,8 @@ function Select-Goal($index) {
     $l = [Runtime.InteropServices.Marshal]::ReadInt32($rect, 0); $t = [Runtime.InteropServices.Marshal]::ReadInt32($rect, 4)
     $b = [Runtime.InteropServices.Marshal]::ReadInt32($rect, 12)
   } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($rect) }
-  # 項目の位置は KnobEQ の座標（100%）で返るが、クリックの座標はこちら（高 DPI 対応）から送ると
-  # 拡大率の分だけ縮めて届くので、拡大率を掛けておく
-  $y = [int](($t + $b) / 2 * $screenScale); $x = [int](($l + 20) * $screenScale)
+  # 撮影用のビルドも高 DPI 対応なので、項目の位置はそのままクリックの座標に使える
+  $y = [int](($t + $b) / 2); $x = [int]($l + 20 * $screenScale)
   $pos = [IntPtr](($y -shl 16) -bor $x)
   [Demo]::SendMessage($lb, 0x201, [IntPtr]1, $pos) | Out-Null
   [Demo]::SendMessage($lb, 0x202, [IntPtr]::Zero, $pos) | Out-Null
@@ -154,4 +155,5 @@ $lines = for ($i = 0; $i -lt $files.Count; $i++) { "{0}`t{1}" -f $files[$i], $sc
 [IO.File]::WriteAllLines($list, [string[]]$lines)
 & $gifTool $out $list
 if ($LASTEXITCODE -ne 0) { throw "GIF の書き出しに失敗しました" }
-Write-Host ("デモ GIF を作りました: {0}（{1} コマ、{2:N0} KB）" -f $out, $files.Count, ((Get-Item $out).Length / 1KB))
+$gif = [Drawing.Image]::FromFile($out); $gw = $gif.Width; $gh = $gif.Height; $gif.Dispose()
+Write-Host ("デモ GIF を作りました: {0}（{1}x{2}、{3} コマ、{4:N0} KB）。ページでは width=`"{5}`" height=`"{6}`"" -f $out, $gw, $gh, $files.Count, ((Get-Item $out).Length / 1KB), [int][Math]::Round($gw / $screenScale), [int][Math]::Round($gh / $screenScale))
