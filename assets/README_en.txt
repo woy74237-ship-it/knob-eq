@@ -42,6 +42,7 @@ The app follows your Windows display language (Japanese or English).
   - Drag up/down        ... change the value (hold Shift for fine control)
   - Mouse wheel         ... change by 0.5 dB
   - Up / Down keys      ... change the clicked knob by 0.1 dB
+  - Left / Right keys   ... move to the knob on the left / right (up / down in the vertical layout)
   - Double-click        ... reset to 0 dB
   - EQ ON               ... turn off to bypass the EQ (for A/B comparison)
   - Reset               ... reset all knobs in the current mode to 0 dB
@@ -53,6 +54,9 @@ The app follows your Windows display language (Japanese or English).
   The graph shows how your current settings change the sound.
   "Preamp" (top right of the graph) is how much the overall volume is lowered
   automatically to prevent clipping.
+
+  Click a knob to see what it does: a short note under the knob ("Fuller lows")
+  and, below the knobs, which instruments and sounds it affects.
 
 
 * Tuning guide

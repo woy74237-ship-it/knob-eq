@@ -37,6 +37,7 @@ v1.1 のお知らせ: [無料イコライザ「KnobEQ」に「サウンドエン
 | 上下ドラッグ | 値を変更（Shift を押しながらで微調整） |
 | マウスホイール | 0.5 dB ずつ変更 |
 | ↑ / ↓ キー | クリックしたつまみを 0.1 dB ずつ変更（対象のつまみは輪が明るくなります） |
+| ← / → キー | 画面で左右（縦レイアウトでは上下）のつまみに移る |
 | ダブルクリック | 0 dB に戻す |
 | サウンドエンハンサー | いつもの音を、少しだけ豊かに（下の説明を参照） |
 | EQ ON | オフにするとバイパス（聴き比べ用） |
@@ -46,6 +47,15 @@ v1.1 のお知らせ: [無料イコライザ「KnobEQ」に「サウンドエン
 | 右上の ↔ / ↕ | 横レイアウトと縦レイアウトを切り替える |
 
 設定はアプリを閉じても有効なままで、次回起動時に前回の値・モード・レイアウトが復元されます。
+
+### つまみの説明
+
+つまみをクリックすると、そのつまみで何が変わるかを表示します。
+
+- **つまみの下の一言**: 今の値で起きること（例: 「少し厚みが出る」「かなり明るくなる」）。0 dB のときは、そのつまみの役割を出します
+- **つまみの並びの下の説明**: どの楽器・どんな音が変わるか（例: 「Bass：キックの重さやベースの太さ。上げると迫力が出ますが、上げすぎるとほかの音が埋もれます。」）
+
+何もない所をクリックすると、選択が外れて一言が消えます。
 
 ### 縦レイアウトと横レイアウト
 
@@ -211,7 +221,8 @@ The app follows your Windows display language (Japanese or English).
 
 ### Features
 
-- **Just turn the knobs** — drag up/down or scroll; click a knob and use the ↑ / ↓ keys for 0.1 dB steps; double-click to reset to 0 dB
+- **Just turn the knobs** — drag up/down or scroll; click a knob and use the ↑ / ↓ keys for 0.1 dB steps (← / → move to the next knob); double-click to reset to 0 dB
+- **Knob descriptions** — select a knob to see what it does: a short note under the knob ("Fuller lows", "Much brighter") and a line naming the instruments and sounds it affects
 - **Tuning guide** — pick what you want ("Remove muddiness", "Feel the deep bass rumble", "Warmer tone", …) and KnobEQ highlights which knobs to turn and by how much, with the target curve on the graph
 - **Sound Enhancer** — makes your music a little richer, in four styles (Balanced, Warm, Clear, Live) with a strength slider. Built only from EQ and stereo width, like the knobs
 - **Volume guide** — when the automatic preamp makes things quieter, it tells you by how much and can raise the Windows volume to match (or tells you how far to turn your amp if Windows is already at 100)

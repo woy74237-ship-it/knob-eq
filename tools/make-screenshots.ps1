@@ -54,6 +54,19 @@ function Click-Button($parent, $text) {
   [Shot]::SendMessage($script:btn, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   Start-Sleep -Milliseconds 800
 }
+# つまみをクリックして選ぶ（つまみの説明を出すため）。$index は画面の並び（上の行から、左から右）で 0 から数える
+function Click-Knob($parent, $index) {
+  $script:knobs = @()
+  [Shot]::EnumChildWindows($parent, { param($h,$l) $r = New-Object Shot+R; [Shot]::GetWindowRect($h, [ref]$r) | Out-Null
+    $w = $r.Rr - $r.L
+    if ([Shot]::IsWindowVisible($h) -and $w -ge 75 * $screenScale -and $w -le 85 * $screenScale -and ($r.B - $r.T) -eq $w) { $script:knobs += ,@($r.T, $r.L, $h) }
+    $true }, [IntPtr]::Zero) | Out-Null
+  $knob = ($script:knobs | Sort-Object { $_[0] }, { $_[1] })[$index][2]
+  $pos = [IntPtr](40 + (40 -shl 16))
+  [Shot]::SendMessage($knob, 0x201, [IntPtr]1, $pos) | Out-Null  # WM_LBUTTONDOWN
+  [Shot]::SendMessage($knob, 0x202, [IntPtr]0, $pos) | Out-Null  # WM_LBUTTONUP
+  Start-Sleep -Milliseconds 500
+}
 # KnobEQ は高 DPI 非対応なので、PrintWindow は拡大前（100%）の大きさで描く。
 # ウィンドウの大きさは拡大後で測れるので、画面の拡大率で割った大きさに切り出す
 $screenScale = ([Drawing.Graphics]::FromHwnd([IntPtr]::Zero)).DpiX / 96.0
@@ -86,8 +99,8 @@ try {
   $six = 'Treble=3.0 High-Mid=1.5 Mid=0.0 Low-Mid=-2.0 Bass=4.0 Sub=3.0'
   $three = '3:Treble=3.0 3:Mid=-2.0 3:Bass=5.0'
 
-  # メインの写真では、サウンドエンハンサーも入れて見せる
-  Scene "$six $three mode=6 layout=h enh=60 enhon=1 enhtype=Balanced" 'none' { param($p, $main) Save-Both (Capture $main) 'main.png' }
+  # メインの写真では、サウンドエンハンサーも入れて見せる。Bass を選んで、つまみの説明も出しておく
+  Scene "$six $three mode=6 layout=h enh=60 enhon=1 enhtype=Balanced" 'none' { param($p, $main) Click-Knob $main 1; Save-Both (Capture $main) 'main.png' }
   Scene "$six $three mode=3 layout=v" 'none' { param($p, $main) Save-Both (Capture $main) 'three.png' }
   Scene "$six $three mode=3 layout=h" 'off' { param($p, $main) Save-Both (Capture $main) 'warning.png' }
 
